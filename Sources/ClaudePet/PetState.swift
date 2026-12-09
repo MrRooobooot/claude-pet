@@ -76,6 +76,20 @@ struct SessionInfo {
     var runningAgents: Set<String> = []
     /// `Stop` was the last word of the turn: a background agent ending now must not resume "thinking".
     var turnOver = false
+    /// When the current turn started (its prompt). A long turn that finishes earns a notification.
+    var turnStarted: Date?
+}
+
+/// A session event worth a macOS notification (see `QuotaNotifier.sessionNotice`).
+struct SessionNotice {
+    enum Kind {
+        case needsYou
+        case failed
+        case finished(seconds: TimeInterval)
+    }
+    let kind: Kind
+    /// The project folder's name, nil when the session has no working directory.
+    let folder: String?
 }
 
 /// Turns hook events into per-session states, then aggregates them into one display state.
@@ -93,7 +107,11 @@ final class SessionTracker {
     /// Idle with no hook for this long: the pet falls asleep, as a still frame. Busy and waiting
     /// sessions never sleep: a long tool call or a long answer can go well over this without a hook.
     static let sleepAfter: TimeInterval = 10
+    /// A turn must run at least this long before its end is worth a notification.
+    static let finishedNoticeAfter: TimeInterval = 60
 
+    /// Called on the main thread for each notification-worthy session event.
+    var onNotice: ((SessionNotice) -> Void)?
     private(set) var sessions: [String: SessionInfo] = [:]
     private(set) var lastActivity = Date()
 
@@ -190,6 +208,7 @@ final class SessionTracker {
             set(.idle)
         case "UserPromptSubmit":
             s.turnOver = false
+            s.turnStarted = now
             set(.thinking)
         case "PreCompact":
             set(.thinking)
@@ -235,7 +254,24 @@ final class SessionTracker {
         default:
             break
         }
+        notify(name: name, before: sessions[id]?.state, after: s, now: now)
         sessions[id] = s
+    }
+
+    /// Notices for the moments worth a notification: a session waits for the user, a turn fails, or a
+    /// long turn finishes. Short turns stay silent.
+    private func notify(name: String, before: PetState?, after s: SessionInfo, now: Date) {
+        guard let onNotice else { return }
+        let folder = s.cwd.map { URL(fileURLWithPath: $0).lastPathComponent }
+        if s.state == .waiting, before != .waiting {
+            onNotice(SessionNotice(kind: .needsYou, folder: folder))
+        }
+        if name == "StopFailure" {
+            onNotice(SessionNotice(kind: .failed, folder: folder))
+        }
+        if name == "Stop", let started = s.turnStarted, now.timeIntervalSince(started) >= Self.finishedNoticeAfter {
+            onNotice(SessionNotice(kind: .finished(seconds: now.timeIntervalSince(started)), folder: folder))
+        }
     }
 
     /// Resolves expired transient states and stale sessions. Returns true if anything changed.

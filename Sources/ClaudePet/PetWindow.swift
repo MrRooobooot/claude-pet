@@ -219,8 +219,9 @@ final class PetController: NSObject {
 
     private var notch: NotchGeometry?
     private var flight: Flight?
-    private var open = Spring(value: 0, target: 0, stiffness: 320, damping: 22)
-    private var expand = Spring(value: 0, target: 0, stiffness: 300, damping: 18)
+    // Stiffer springs open the notch box and the hover swell sooner; damping keeps the same ratio, so no overshoot.
+    private var open = Spring(value: 0, target: 0, stiffness: 420, damping: 25)
+    private var expand = Spring(value: 0, target: 0, stiffness: 380, damping: 20)
     private var squash = Spring(value: 1, target: 1, stiffness: 520, damping: 13)
     /// Points per sprite pixel while dragging: shrinks as the pet nears the notch.
     private var size = Spring(value: 5, target: 5, stiffness: 650, damping: 46)
@@ -238,6 +239,39 @@ final class PetController: NSObject {
         NSColor(srgbRed: 0.24, green: 0.84, blue: 0.55, alpha: 1),
     ]
     private var gaugeValues: [Double?] = [nil, nil, nil]
+    /// Season, quota pressure and streak, drawn on the pet (see `PetLook`).
+    private var look = PetLook(season: Season.current())
+    /// Catch game (floating only): hearts fall past the pet and a click on one catches it.
+    private var catchGame: CatchGame?
+    private var recentClicks: [CFTimeInterval] = []
+    private var thoughtToken = 0
+    private var thoughtShowing = false
+    /// A short walk along the top edge of an open window, then back home (see `startWander`).
+    private struct Wander {
+        var home: CGPoint
+        var target: CGPoint
+        var phase: Phase
+        var frame = 0
+        var lastTick: CFTimeInterval
+        var timer: Timer?
+        enum Phase { case out, pausing(until: CFTimeInterval), back }
+    }
+    private var wander: Wander?
+    private var wanderSchedule: Timer?
+    private static let wanderSpeed: CGFloat = 70
+    private static let wanderBackSpeed: CGFloat = 160
+    /// A session notice is on the notch (see `showNotice`); `noticeToken` makes only the latest one clear it.
+    private var noticeToken = 0
+    private var noticeShowing = false
+
+    private struct CatchGame {
+        struct Heart { var x: Double; var y: Double }
+        var hearts: [Heart] = []
+        var caught = 0
+        var started: CFTimeInterval
+        var lastSpawn: CFTimeInterval
+        var timer: Timer?
+    }
     private var gaugeDetails = ["", "", ""]
     private var hoveredGauge: Int?
     private var motionTimer: Timer?
@@ -316,6 +350,7 @@ final class PetController: NSObject {
             name: NSApplication.didChangeScreenParametersNotification, object: nil
         )
         syncAnimation()
+        scheduleWander(after: TimeInterval.random(in: 480...900))
         panel.acceptsMouseMovedEvents = true
         listenForMouse()
 
@@ -341,6 +376,9 @@ final class PetController: NSObject {
         if SpriteComposer.typesOnLaptop(state: self.state, tool: self.tool) { typingStoppedAt = now }
         self.state = state
         self.tool = tool
+        if state == .sleeping { showSleepThought() } else { hideSleepThought() }
+        // Claude starts work or needs the user: the walk ends at once and the pet goes home.
+        if state != .idle { cancelWander() }
         t = 0
         // Tools one after another: Claude thinks briefly between them, the pet goes straight back to typing.
         if SpriteComposer.typesOnLaptop(state: state, tool: tool),
@@ -553,6 +591,7 @@ final class PetController: NSObject {
 
     func setNotchMode(_ on: Bool) {
         guard !isTransitioning else { return }
+        cancelCatchGame()
         if on, mode == .floating, let found = NotchGeometry.find() {
             let geometry = found.flipped(to: found.sideTowards(panel.frame.midX))
             UserDefaults.standard.set(true, forKey: Self.notchKey)
@@ -572,6 +611,23 @@ final class PetController: NSObject {
     }
 
     #if TEST_CONTROL
+    /// Test build: sets the season (`nowruz`, `autumn`, `none`), quota fatigue (0…1) and streak.
+    func debugLook(season: String?, fatigue: Double?, streak: Int?, gaze: Int?) {
+        if let season { look.season = season == "nowruz" ? .nowruz : season == "autumn" ? .autumn : nil }
+        if let fatigue { setFatigue(fatigue) }
+        if let streak { look.streak = streak }
+        if let gaze { look.gaze = gaze }
+        render()
+    }
+
+    /// Test build: starts a walk now.
+    func debugWander() { startWander() }
+
+    /// Test build: starts the catch game, or ends it at once with `false`.
+    func debugCatchGame(_ on: Bool) {
+        if on { startCatchGame() } else { cancelCatchGame() }
+    }
+
     /// Test build: moves the docked box to the other side of the notch, as a drag across it would.
     func debugNotchSide(_ side: NotchGeometry.Side) {
         guard mode == .notch, let g = notch else { return }
@@ -594,6 +650,8 @@ final class PetController: NSObject {
         guard values != gaugeValues || details != gaugeDetails else { return }
         gaugeValues = values
         gaugeDetails = details
+        // The fuller of the 5-hour and weekly quotas tires the pet (see `PetLook.tired`).
+        setFatigue(values.prefix(2).map { $0 ?? 0 }.max() ?? 0)
         if mode == .notch { layoutNotch() }
     }
 
@@ -732,7 +790,7 @@ final class PetController: NSObject {
         view.boxPath = nil
         view.gauges = []
         view.tooltip = nil
-        view.rotation = 0
+        view.rotation = tilt.value
         view.spriteRect = view.bounds
         view.squash = squash.value
     }
@@ -771,6 +829,7 @@ final class PetController: NSObject {
             layoutNotch()
         case .floating:
             view.squash = squash.value
+            view.rotation = tilt.value
         }
 
         if !isTransitioning && open.isSettled && expand.isSettled && squash.isSettled && tilt.isSettled
@@ -790,6 +849,7 @@ final class PetController: NSObject {
     // MARK: Drag
 
     private func mouseDown() {
+        cancelWander()
         guard mode == .floating || mode == .notch else { return }
         let mouse = NSEvent.mouseLocation
         let rect: CGRect
@@ -816,6 +876,7 @@ final class PetController: NSObject {
         hovering = false
         reveal.target = 0
         hideRequestUI()
+        cancelCatchGame()
         notch = notch ?? NotchGeometry.find()
         size.snap(to: d.rect.width / CGFloat(PixelCanvas.standardWidth))
         tilt.snap(to: 0)
@@ -832,9 +893,14 @@ final class PetController: NSObject {
         guard let d = drag else { return }
         drag = nil
         guard d.active else {
-            // A plain click: boop.
-            squash.value = 0.78
-            squash.velocity = 0
+            if catchGame != nil {
+                catchHeart(atScreen: NSEvent.mouseLocation)
+                return
+            }
+            noteClick()
+            // A plain click: boop. Crushed hard, then the spring carries it past 1: a bounce.
+            squash.value = 0.62
+            squash.velocity = 6
             squash.target = 1
             startMotion()
             onClick?()
@@ -1014,7 +1080,8 @@ final class PetController: NSObject {
         stillPolls = 0
         lastMousePosition = NSEvent.mouseLocation
         trackMouse()
-        let timer = Timer(timeInterval: 1 / 30, repeats: true) { [weak self] _ in self?.pollMouse() }
+        // 60 Hz: hover and click reactions land within one frame. Only runs while the pointer moves.
+        let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in self?.pollMouse() }
         RunLoop.main.add(timer, forMode: .common)
         mousePoll = timer
     }
@@ -1023,7 +1090,8 @@ final class PetController: NSObject {
         let position = NSEvent.mouseLocation
         if position == lastMousePosition {
             stillPolls += 1
-            guard stillPolls >= 15 else { return }
+            // Same half second as before at the new rate.
+            guard stillPolls >= 30 else { return }
             mousePoll?.invalidate()
             mousePoll = nil
             listenForMouse()
@@ -1032,6 +1100,15 @@ final class PetController: NSObject {
         stillPolls = 0
         lastMousePosition = position
         trackMouse()
+    }
+
+    /// Eyes and lean toward the pointer: -1 left, 0 straight, 1 right. Redraws and springs only on change.
+    private func setGaze(_ side: Int) {
+        let lean = -0.06 * CGFloat(side)
+        if tilt.target != lean { tilt.target = lean; startMotion() }
+        guard side != look.gaze else { return }
+        look.gaze = side
+        render()
     }
 
     private func trackMouse() {
@@ -1047,7 +1124,12 @@ final class PetController: NSObject {
                 petHovered = hit
                 if request != nil { updateFloatingCard() }
             }
+            // Over the pet, the eyes turn toward the pointer and the body leans a little after it.
+            let r = view.spriteRect
+            let band = r.width * 0.06
+            setGaze(!hit ? 0 : local.x < r.midX - band ? -1 : local.x > r.midX + band ? 1 : 0)
         case .notch:
+            setGaze(0)
             let inBox = view.hitsBox(at: local)
             // The physical notch counts as part of the box for hovering, request or not (clicks there
             // still go through: the box decides what is clickable).
@@ -1082,6 +1164,21 @@ final class PetController: NSObject {
 
     /// Detail label for the gauge under the cursor, refreshed at the mouse polling rate so the
     /// countdowns stay live.
+    /// A session notice under the notch box, for five seconds. Returns false when the pet is not docked.
+    func showNotice(_ text: String) -> Bool {
+        guard mode == .notch, panel.isVisible, let box = view.boxPath?.boundingBoxOfPath else { return false }
+        noticeToken += 1
+        let token = noticeToken
+        noticeShowing = true
+        view.tooltip = (text, CGPoint(x: box.midX, y: box.minY))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            guard let self, self.noticeToken == token else { return }
+            self.noticeShowing = false
+            self.view.tooltip = nil
+        }
+        return true
+    }
+
     private func updateTooltip(at local: CGPoint) {
         let index = hovering ? view.gauges.firstIndex { $0.alpha > 0.5 && $0.rect.insetBy(dx: -3, dy: -3).contains(local) } : nil
         if index != hoveredGauge {
@@ -1089,7 +1186,8 @@ final class PetController: NSObject {
             if index != nil { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
         }
         guard let index, let bottom = view.boxPath?.boundingBoxOfPath.minY else {
-            if view.tooltip != nil { view.tooltip = nil }
+            // A session notice keeps its place for its few seconds, whatever the pointer does.
+            if view.tooltip != nil && !noticeShowing { view.tooltip = nil }
             return
         }
         let text = gaugeDetails[index]
@@ -1117,6 +1215,271 @@ final class PetController: NSObject {
         return Self.regularRect(matching: geometry.layout(open: 1, expand: hovered ? 1 : 0).sprite)
     }
 
+    // MARK: Wander
+
+    /// Every so often, while the pet is idle and floating, it walks along the top edge of an open window
+    /// (Claude's first), pauses with a line, and walks home. Visual only: it never clicks or touches
+    /// anything in another app.
+    private func scheduleWander(after delay: TimeInterval) {
+        wanderSchedule?.invalidate()
+        let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in self?.startWander() }
+        RunLoop.main.add(timer, forMode: .common)
+        wanderSchedule = timer
+    }
+
+    private func startWander() {
+        guard wander == nil, mode == .floating, state == .idle, request == nil, catchGame == nil, drag == nil,
+              !isTransitioning else {
+            scheduleWander(after: 60)
+            return
+        }
+        guard let target = wanderTarget() else {
+            scheduleWander(after: 120)
+            return
+        }
+        let now = CACurrentMediaTime()
+        var w = Wander(home: panel.frame.origin, target: target, phase: .out, lastTick: now)
+        let timer = Timer(timeInterval: 1 / 30, repeats: true) { [weak self] _ in self?.stepWander() }
+        RunLoop.main.add(timer, forMode: .common)
+        w.timer = timer
+        wander = w
+        render()
+    }
+
+    /// Where to walk: the top of the frontmost app's largest window; with no such window, the mouse pointer.
+    /// Coarse on purpose: the pet only needs to land roughly on the window, not on its exact edge.
+    private func wanderTarget() -> CGPoint? {
+        let size = Self.size(for: scale)
+        if let front = NSWorkspace.shared.frontmostApplication?.localizedName, front != "Claude Pet",
+           let primary = NSScreen.screens.first,
+           let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] {
+            var best: CGRect?
+            for info in list {
+                guard (info[kCGWindowLayer as String] as? Int) == 0,
+                      info[kCGWindowOwnerName as String] as? String == front,
+                      let bounds = info[kCGWindowBounds as String] as? [String: Any],
+                      let x = (bounds["X"] as? NSNumber)?.doubleValue, let y = (bounds["Y"] as? NSNumber)?.doubleValue,
+                      let width = (bounds["Width"] as? NSNumber)?.doubleValue, let height = (bounds["Height"] as? NSNumber)?.doubleValue,
+                      width >= 240, height >= 120
+                else { continue }
+                let rect = CGRect(x: x, y: primary.frame.maxY - y - CGFloat(height), width: width, height: height)
+                if best == nil || rect.width * rect.height > best!.width * best!.height { best = rect }
+            }
+            if let rect = best {
+                let minX = rect.minX + 12, maxX = rect.maxX - size.width - 12
+                if maxX > minX {
+                    return CGPoint(x: CGFloat.random(in: minX...maxX), y: rect.maxY - CGFloat(scale))
+                }
+            }
+        }
+        // No usable window: walk to the pointer.
+        let mouse = NSEvent.mouseLocation
+        return CGPoint(x: mouse.x - size.width / 2, y: mouse.y)
+    }
+
+    private func stepWander() {
+        guard var w = wander else { return }
+        let now = CACurrentMediaTime()
+        let dt = CGFloat(min(0.1, now - w.lastTick))
+        w.lastTick = now
+        w.frame += 1
+        switch w.phase {
+        case .out:
+            if step(toward: w.target, speed: Self.wanderSpeed, dt: dt) {
+                w.phase = .pausing(until: now + 3)
+                say(Quip.wander(), for: 3)
+            }
+        case .pausing(let until):
+            if now >= until { w.phase = .back }
+        case .back:
+            if step(toward: w.home, speed: Self.wanderBackSpeed, dt: dt) {
+                finishWander()
+                return
+            }
+        }
+        wander = w
+        render()
+    }
+
+    /// Moves the window toward `point` by `speed` × `dt`; true when it has arrived.
+    private func step(toward point: CGPoint, speed: CGFloat, dt: CGFloat) -> Bool {
+        let origin = panel.frame.origin
+        let dx = point.x - origin.x, dy = point.y - origin.y
+        let distance = hypot(dx, dy)
+        let move = speed * dt
+        if distance <= move {
+            panel.setFrameOrigin(point)
+            return true
+        }
+        panel.setFrameOrigin(NSPoint(x: origin.x + dx / distance * move, y: origin.y + dy / distance * move))
+        return false
+    }
+
+    private func finishWander() {
+        guard let w = wander else { return }
+        w.timer?.invalidate()
+        wander = nil
+        // Home is the saved floating spot again: the move is saved by windowDidMove now that the walk is over.
+        panel.setFrameOrigin(w.home)
+        hideSleepThought()
+        render()
+        scheduleWander(after: TimeInterval.random(in: 480...900))
+    }
+
+    /// Ends a walk at once (Claude started, the pet was pressed): the pet goes home without the walk.
+    private func cancelWander() {
+        guard wander != nil else { return }
+        finishWander()
+    }
+
+    /// A line over the pet for a few seconds, the same place as the sleep line.
+    private func say(_ line: String, for seconds: TimeInterval) {
+        thoughtToken += 1
+        let token = thoughtToken
+        thoughtShowing = true
+        view.tooltip = (line, CGPoint(x: view.bounds.midX, y: view.bounds.maxY - 2))
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            guard let self, self.thoughtToken == token else { return }
+            self.thoughtShowing = false
+            self.view.tooltip = nil
+        }
+    }
+
+    // MARK: Sleep thought
+
+    /// Floating only: right after falling asleep, the pet mumbles a line for five seconds. The notch
+    /// has no room for text, so it stays quiet there.
+    private func showSleepThought() {
+        guard mode == .floating else { return }
+        let line = Quip.sleep()
+        thoughtToken += 1
+        let token = thoughtToken
+        thoughtShowing = true
+        view.tooltip = (line, CGPoint(x: view.bounds.midX, y: view.bounds.maxY - 2))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            guard let self, self.thoughtToken == token else { return }
+            self.thoughtShowing = false
+            self.view.tooltip = nil
+        }
+    }
+
+    /// Clears the sleep thought only. Any other tooltip (a notice, a gauge) is not the thought's to clear.
+    private func hideSleepThought() {
+        thoughtToken += 1
+        guard thoughtShowing else { return }
+        thoughtShowing = false
+        view.tooltip = nil
+    }
+
+    // MARK: Catch game
+
+    private static let catchDuration: CFTimeInterval = 15
+    /// Canvas rows per second.
+    private static let catchSpeed: Double = 2.4
+    /// Hearts fall to this row and are gone (the pet's feet are on the last rows).
+    private static let catchFloor: Double = 18
+
+    /// Five plain clicks within 2.5 s start the game, floating only.
+    private func noteClick() {
+        let now = CACurrentMediaTime()
+        recentClicks = recentClicks.filter { now - $0 < 2.5 } + [now]
+        guard recentClicks.count >= 5 else { return }
+        recentClicks = []
+        startCatchGame()
+    }
+
+    private func startCatchGame() {
+        guard catchGame == nil, mode == .floating else { return }
+        let now = CACurrentMediaTime()
+        var game = CatchGame(started: now, lastSpawn: now)
+        let timer = Timer(timeInterval: 1 / 12, repeats: true) { [weak self] _ in self?.stepCatchGame() }
+        RunLoop.main.add(timer, forMode: .common)
+        game.timer = timer
+        catchGame = game
+        hideSleepThought()
+        view.tooltip = (tr("Attrape !", "Catch!", "بگیرشون!"), CGPoint(x: view.bounds.midX, y: view.bounds.maxY - 2))
+        render()
+        // The label only says what to do: it goes after two seconds, before the hearts reach it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self, self.catchGame != nil else { return }
+            self.view.tooltip = nil
+        }
+    }
+
+    private func stepCatchGame() {
+        guard var game = catchGame else { return }
+        let now = CACurrentMediaTime()
+        guard now - game.started < Self.catchDuration else {
+            endCatchGame()
+            return
+        }
+        if now - game.lastSpawn > 0.7 {
+            game.hearts.append(.init(x: Double(Int.random(in: 1...18)), y: 0))
+            game.lastSpawn = now
+        }
+        let step = Self.catchSpeed / 12
+        game.hearts = game.hearts.map { .init(x: $0.x, y: $0.y + step) }.filter { $0.y < Self.catchFloor }
+        catchGame = game
+        render()
+    }
+
+    /// A click catches the first heart under it (hit box: the 5×5 heart plus a pixel of slack).
+    private func catchHeart(atScreen mouse: CGPoint) {
+        guard var game = catchGame, let p = canvasPoint(forScreen: mouse) else { return }
+        guard let i = game.hearts.firstIndex(where: { abs($0.x + 2 - p.x) <= 3.5 && abs($0.y + 2 - p.y) <= 3.5 }) else { return }
+        game.hearts.remove(at: i)
+        game.caught += 1
+        catchGame = game
+        render()
+    }
+
+    private func endCatchGame() {
+        guard let game = catchGame else { return }
+        game.timer?.invalidate()
+        catchGame = nil
+        let caught = game.caught
+        view.tooltip = (
+            caught == 0 ? tr("Raté", "Missed", "هیچی!")
+                : tr("\(caught) cœurs", "\(caught) hearts", "\(caught) قلب"),
+            CGPoint(x: view.bounds.midX, y: view.bounds.maxY - 2)
+        )
+        // A little bounce for the catches, the same as a boop.
+        squash.value = 0.78
+        squash.velocity = 0
+        squash.target = 1
+        startMotion()
+        render()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let self, self.catchGame == nil else { return }
+            self.view.tooltip = nil
+        }
+    }
+
+    private func cancelCatchGame() {
+        guard let game = catchGame else { return }
+        game.timer?.invalidate()
+        catchGame = nil
+        view.tooltip = nil
+        render()
+    }
+
+    /// The pet view's canvas coordinates (24 × 22, origin top-left) for a screen point.
+    private func canvasPoint(forScreen mouse: CGPoint) -> CGPoint? {
+        let r = view.spriteRect
+        guard r.width > 0, r.height > 0 else { return nil }
+        let local = CGPoint(x: mouse.x - panel.frame.minX, y: mouse.y - panel.frame.minY)
+        let w = CGFloat(view.canvas.width), h = CGFloat(view.canvas.height)
+        return CGPoint(x: (local.x - r.minX) / r.width * w, y: h - (local.y - r.minY) / r.height * h)
+    }
+
+    /// Falling hearts drawn into the frame, so they are pixels like the rest of the pet.
+    private func drawHearts(into c: inout PixelCanvas) {
+        guard let game = catchGame else { return }
+        for heart in game.hearts {
+            c.draw(.heart, at: Int(heart.x.rounded()), Int(heart.y.rounded()), Palette.pink)
+        }
+    }
+
     // MARK: Helpers
 
     private static func size(for scale: Int) -> NSSize {
@@ -1125,11 +1488,43 @@ final class PetController: NSObject {
 
     private func render() {
         switch mode {
-        case .floating: view.canvas = SpriteComposer.frame(state: state, tool: tool, t: t)
+        case .floating:
+            if let wander {
+                // Walking: the legs move with the walk's own frame count, no bubble.
+                view.canvas = SpriteComposer.frame(state: .working, tool: nil, t: wander.frame, bubble: false, look: look)
+                return
+            }
+            var c = SpriteComposer.frame(state: state, tool: tool, t: t, look: look)
+            drawHearts(into: &c)
+            view.canvas = c
         case .flying, .dragging, .dropping:
-            view.canvas = SpriteComposer.frame(state: state, tool: tool, t: t, bubble: false)
-        case .notch: view.canvas = SpriteComposer.compactFrame(state: state, tool: tool, t: t)
+            view.canvas = SpriteComposer.frame(state: state, tool: tool, t: t, bubble: false, look: look)
+        case .notch: view.canvas = SpriteComposer.compactFrame(state: state, tool: tool, t: t, look: look)
         }
+    }
+
+    /// The quota's fullness drives the droop and the sweat. The moment it reaches the sweat, the crab says
+    /// so on the notch (floating: the sweat itself is the joke).
+    private func setFatigue(_ value: Double) {
+        let wasSweating = look.sweating
+        look.fatigue = value
+        render()
+        if look.sweating && !wasSweating { _ = showNotice(Quip.quotaNearlyGone()) }
+    }
+
+    /// Called once a minute: the season changes on its own dates, even while the app stays open.
+    func refreshSeason() {
+        let season = Season.current()
+        guard season != look.season else { return }
+        look.season = season
+        render()
+    }
+
+    /// The streak, in days: a star from 3 days, gold from 7.
+    func setStreak(_ days: Int) {
+        guard days != look.streak else { return }
+        look.streak = days
+        render()
     }
 
     /// Rect for a regular frame whose body lands exactly on a compact frame drawn in `compact`,
@@ -1160,7 +1555,8 @@ final class PetController: NSObject {
     }
 
     @objc private func windowDidMove(_ note: Notification) {
-        guard mode == .floating else { return }
+        // A walk moves the window too: only the resting place is the pet's home.
+        guard mode == .floating, wander == nil else { return }
         card.follow(panel.frame)
         UserDefaults.standard.set(NSStringFromPoint(panel.frame.origin), forKey: Self.originKey)
     }

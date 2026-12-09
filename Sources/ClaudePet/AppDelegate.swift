@@ -36,7 +36,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         termSource?.setEventHandler { NSApp.terminate(nil) }
         termSource?.resume()
 
-        quotas.onAlert = { kind, window, level in QuotaNotifier.quotaAlert(kind, window, level) }
+        quotas.onAlert = { [unowned self] kind, window, _ in
+            guard QuotaNotifier.quotaEnabled else { return }
+            let text = QuotaNotifier.quotaText(kind, window)
+            if !self.pet.showNotice(text) { QuotaNotifier.quotaNotification(text) }
+        }
+        // Docked in the notch, a session notice shows under the box; otherwise as a macOS notification.
+        tracker.onNotice = { [unowned self] notice in
+            guard QuotaNotifier.sessionEnabled else { return }
+            if !self.pet.showNotice(QuotaNotifier.sessionText(notice)) { QuotaNotifier.sessionNotice(notice) }
+        }
 
         // Nothing runs (no server, no pet, no icon) before the user has accepted the installation.
         if UserDefaults.standard.bool(forKey: Self.setupAcceptedKey) {
@@ -302,6 +311,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         server.onControl = { [unowned self] control in
             if let notch = control["notch"] as? Bool { self.pet.setNotchMode(notch) }
             if let side = control["notch_side"] as? String { self.pet.debugNotchSide(side == "left" ? .left : .right) }
+            if let look = control["look"] as? [String: Any] {
+                self.pet.debugLook(season: look["season"] as? String, fatigue: (look["fatigue"] as? NSNumber)?.doubleValue, streak: (look["streak"] as? NSNumber)?.intValue, gaze: (look["gaze"] as? NSNumber)?.intValue)
+            }
+            if let game = control["catch_game"] as? Bool { self.pet.debugCatchGame(game) }
+            if control["wander"] as? Bool == true { self.pet.debugWander() }
+            if let text = control["notice"] as? String { _ = self.pet.showNotice(text) }
             let radius = (control["notch_radius"] as? Double).map { CGFloat($0) }
             let ear = (control["notch_ear"] as? Double).map { CGFloat($0) }
             if radius != nil || ear != nil { self.pet.tuneNotch(radius: radius, ear: ear) }
@@ -446,6 +461,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             quotas.reloadDesktopHistory()
         }
         tracker.tick(now: now)
+        pet.refreshSeason()
         refresh()
     }
 
@@ -577,7 +593,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// The panel's statistics row shows today's tokens: read what Claude Code wrote since last time.
     private func readTokens() {
-        TokenLedger.shared.refresh { [weak self] in self?.panel.refresh() }
+        TokenLedger.shared.refresh { [weak self] in
+            guard let self else { return }
+            // The streak is read from the same counts the panel shows; it updates when they are read.
+            // The whole history is summed off the main thread; only the result comes back to the pet.
+            let entries = TokenLedger.shared.entries
+            DispatchQueue.global(qos: .utility).async {
+                let streak = StatsSummary(entries: entries, query: StatsQuery(period: .today)).currentStreak
+                DispatchQueue.main.async { [weak self] in self?.pet.setStreak(streak) }
+            }
+            self.panel.refresh()
+        }
     }
 
     private func openStats() {

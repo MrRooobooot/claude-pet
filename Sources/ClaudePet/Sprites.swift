@@ -80,6 +80,11 @@ struct Glyph {
     static let globe = Glyph(".###.", "#.#.#", "#####", "#.#.#", ".###.")
     static let agents = Glyph("##.##", "##.##", ".....", "##.##", "##.##")
     static let gear = Glyph("#.#.#", ".###.", "##.##", ".###.", "#.#.#")
+    /// Decorations: a Nowruz sprout, an autumn leaf, and the streak star.
+    static let sprout = Glyph("##.##", ".###.", "..#..", "..#..", "..#..")
+    static let leaf = Glyph("..##.", ".####", "#####", ".###.", "..#..")
+    /// A four-point sparkle: the streak badge.
+    static let sparkle = Glyph("..#..", ".###.", "#####", ".###.", "..#..")
 
     static func forTool(_ tool: ToolKind?) -> Glyph {
         switch tool {
@@ -112,11 +117,47 @@ enum Palette {
     static let laptopKeys: UInt32 = 0xA8_A8_B0_FF
     static let screen: UInt32 = 0xD4_EA_FF_FF
     static let code: UInt32 = 0x4F_7F_C4_FF
+    static let green: UInt32 = 0x4C_AF_50_FF
+    static let autumnLeaf: UInt32 = 0xD9_6A_1E_FF
+    static let bronze: UInt32 = 0xB0_7A_4A_FF
+}
+
+/// A season the pet dresses for. Nowruz and autumn are the two the pet has a look for.
+enum Season: CaseIterable {
+    case nowruz, autumn
+
+    /// Nowruz: 19 March to 3 April. Autumn: 23 September to 22 November. Nil the rest of the year.
+    /// The Gregorian calendar is fixed on purpose: a Persian calendar setting must not shift the dates.
+    static func current(on date: Date = Date(), calendar: Calendar = Calendar(identifier: .gregorian)) -> Season? {
+        let parts = calendar.dateComponents([.month, .day], from: date)
+        guard let m = parts.month, let d = parts.day else { return nil }
+        if (m == 3 && d >= 19) || (m == 4 && d <= 3) { return .nowruz }
+        if (m == 9 && d >= 23) || m == 10 || (m == 11 && d <= 22) { return .autumn }
+        return nil
+    }
+}
+
+/// What the pet wears and how it looks beyond its state. `.plain` draws exactly the usual pet.
+struct PetLook: Equatable {
+    var season: Season?
+    /// 0…1: the fuller of the 5-hour and weekly quotas.
+    var fatigue: Double = 0
+    /// Consecutive days with Claude Code use.
+    var streak = 0
+    /// Where the open eyes look: -1 left, 0 straight, 1 right (the pointer, while it is over the pet).
+    var gaze = 0
+
+    static let plain = PetLook()
+
+    /// From 80 % of a quota the pet's eyes droop.
+    var tired: Bool { fatigue >= 0.8 }
+    /// From 95 % it sweats.
+    var sweating: Bool { fatigue >= 0.95 }
 }
 
 /// Builds every frame procedurally. This is the single place to swap in real assets later.
 enum SpriteComposer {
-    enum Eyes { case open, closed, up, happy, cross }
+    enum Eyes { case open, closed, up, happy, cross, tired }
     /// `up` sticks out diagonally (a cheer), `high` points straight up past the head (a raised hand);
     /// both clearly leave the body's outline, which a block on its corner did not.
     enum Arm { case down, up, high, reach }
@@ -134,8 +175,12 @@ enum SpriteComposer {
     }
 
     /// `t` advances at `fps(state:tool:)`.
-    static func compactFrame(state: PetState, tool: ToolKind?, t: Int) -> PixelCanvas {
-        let full = frame(state: state, tool: tool, t: t, bubble: false)
+    static func compactFrame(state: PetState, tool: ToolKind?, t: Int, look: PetLook = .plain) -> PixelCanvas {
+        // A sprout or a sprout-high star would be cut off in 13 pt: only the sweat and the droop show here.
+        var notchLook = look
+        notchLook.season = nil
+        notchLook.streak = 0
+        let full = frame(state: state, tool: tool, t: t, bubble: false, look: notchLook)
         var c = PixelCanvas(width: compactWidth, height: compactHeight)
         for y in 0..<compactHeight {
             for x in 0..<20 {
@@ -170,8 +215,12 @@ enum SpriteComposer {
     }
 
     /// `t` advances at `fps(state:tool:)`.
-    static func frame(state: PetState, tool: ToolKind?, t: Int, bubble showsBubble: Bool = true) -> PixelCanvas {
-        if typesOnLaptop(state: state, tool: tool) { return laptopFrame(t: t) }
+    static func frame(state: PetState, tool: ToolKind?, t: Int, bubble showsBubble: Bool = true, look: PetLook = .plain) -> PixelCanvas {
+        if typesOnLaptop(state: state, tool: tool) {
+            var c = laptopFrame(t: t)
+            if look.streak >= 3 { drawStreak(look.streak, into: &c) }
+            return c
+        }
         var c = PixelCanvas()
         var dx = 0, dy = 0
         var eyes = Eyes.open
@@ -183,7 +232,7 @@ enum SpriteComposer {
         switch state {
         case .idle:
             dy = (t / 4) % 2
-            eyes = t % 16 == 15 ? .closed : .open
+            eyes = look.tired ? .tired : (t % 16 == 15 ? .closed : .open)
         case .thinking:
             eyes = .up
             dy = (t / 3) % 2
@@ -236,7 +285,21 @@ enum SpriteComposer {
         drawArm(leftArm, right: false, into: &c, dx: dx, dy: dy, color: color)
         drawArm(rightArm, right: true, into: &c, dx: dx, dy: dy, color: color, wave: wave)
 
-        drawEyes(eyes, into: &c, dx: dx, dy: dy)
+        // Only open eyes follow the pointer; the other shapes say something fixed.
+        drawEyes(eyes, into: &c, dx: dx + (eyes == .open ? look.gaze : 0), dy: dy)
+        if look.sweating {
+            // A drop slides down the right side, one row every other frame.
+            let row = 9 + dy + (t / 2) % 2
+            c.fill(19 + dx, row, 19 + dx, row + 1, Palette.blue)
+        }
+        if let season = look.season {
+            // Sits on the head: the head's top row is 8 + dy.
+            switch season {
+            case .nowruz: c.draw(.sprout, at: 9 + dx, 3 + dy, Palette.green)
+            case .autumn: c.draw(.leaf, at: 9 + dx, 3 + dy, Palette.autumnLeaf)
+            }
+        }
+        if look.streak >= 3 { drawStreak(look.streak, into: &c) }
         guard showsBubble else { return c }
 
         switch state {
@@ -401,12 +464,21 @@ enum SpriteComposer {
                 c.set(x - 1, 12 + dy, Palette.eye)
                 c.set(x, 11 + dy, Palette.eye)
                 c.set(x + 1, 12 + dy, Palette.eye)
+            case .tired:
+                // Heavy lids: the top row of the eye, and the bottom row only on the inner side.
+                c.fill(x - 1, 11 + dy, x, 11 + dy, Palette.eye)
+                c.set(x, 12 + dy, Palette.eye)
             case .cross:
                 for (px, py) in [(-1, 10), (1, 10), (0, 11), (-1, 12), (1, 12)] {
                     c.set(x + px, py + dy, Palette.eye)
                 }
             }
         }
+    }
+
+    /// Streak star at the top-left corner: bronze from 3 days, gold from 7.
+    private static func drawStreak(_ days: Int, into c: inout PixelCanvas) {
+        c.draw(.sparkle, at: 1, 1, days >= 7 ? Palette.yellow : Palette.bronze)
     }
 
     /// White speech bubble in the top-right corner, 9×9 with a tail; content area is (17…21, 2…6).
