@@ -189,6 +189,18 @@ enum SpriteComposer {
                 if p != Palette.shadow { c.set(x, y, p) }
             }
         }
+        // A 3x3 season mark to the right of the crab: a state icon drawn below overwrites it when one shows.
+        if let season = look.season {
+            let rows: [String]
+            let color: UInt32
+            switch season {
+            case .nowruz: rows = [".#.", "###", ".#."]; color = Palette.green
+            case .autumn: rows = ["..#", ".##", "##."]; color = Palette.autumnLeaf
+            }
+            for (dy, row) in rows.enumerated() {
+                for (dx, ch) in row.enumerated() where ch == "#" { c.set(24 + dx, 4 + dy, color) }
+            }
+        }
         // The laptop already says what is going on.
         if typesOnLaptop(state: state, tool: tool) { return c }
         let iconX = 21, iconY = 4
