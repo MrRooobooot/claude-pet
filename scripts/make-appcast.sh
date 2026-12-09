@@ -25,11 +25,11 @@ cp build/ClaudePet.dmg "$OUT/sparkle-update.dmg"
 # Same base name as the archive: embedded as the release notes Sparkle shows.
 [ -n "$NOTES" ] && cp "$NOTES" "$OUT/sparkle-update.html"
 "$TOOLS/generate_appcast" --account claude-pet --embed-release-notes \
-  --download-url-prefix "https://github.com/thomaslorenzini/claude-pet/releases/download/$TAG/" "$OUT"
+  --download-url-prefix "https://github.com/MrRooobooot/claude-pet/releases/download/$TAG/" "$OUT"
 # The DMG must be the very file that was signed: compare before uploading.
 cmp -s build/ClaudePet.dmg "$OUT/sparkle-update.dmg"
 grep -q 'sparkle-signatures' "$OUT/appcast.xml"
 grep -q "releases/download/$TAG/sparkle-update.dmg" "$OUT/appcast.xml"
 echo "OK : $OUT/appcast.xml ($TAG)"
 echo "Release with all three files (gh uploads them before publishing; adding to a published release: appcast last):"
-echo "  gh release create $TAG build/ClaudePet.dmg '$OUT/sparkle-update.dmg#Automatic update (not for download)' $OUT/appcast.xml --repo thomaslorenzini/claude-pet --title \"Claude Pet ${TAG#v}\" --notes-file <notes.md> --latest"
+echo "  gh release create $TAG build/ClaudePet.dmg '$OUT/sparkle-update.dmg#Automatic update (not for download)' $OUT/appcast.xml --repo MrRooobooot/claude-pet --title \"Claude Pet ${TAG#v}\" --notes-file <notes.md> --latest"

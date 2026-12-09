@@ -13,7 +13,7 @@ fi
 VERSION=${VERSION:-0.1.0}
 BUILD=${BUILD:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}
 BUNDLE_ID=${BUNDLE_ID:-fr.thomaslorenzini.claude-pet}
-FEED=https://github.com/thomaslorenzini/claude-pet/releases/latest/download/appcast.xml
+FEED=https://github.com/MrRooobooot/claude-pet/releases/latest/download/appcast.xml
 if [ "$TEST_CONTROL" = 1 ]; then
   # Any local process could press "Allow" through /control: never in an app with the real identifier.
   if [ "$BUNDLE_ID" = fr.thomaslorenzini.claude-pet ]; then

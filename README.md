@@ -9,16 +9,16 @@ when nothing happens. When Claude asks for a permission or a question, you can a
 Works with the `claude` CLI and with the Code tab of Claude Desktop, through Claude Code's hooks. For Apple Silicon
 Macs.
 
-**[Website and live demo](https://claudepet.com)** · **[Download](https://github.com/thomaslorenzini/claude-pet/releases/latest)**
+**[Download](https://github.com/MrRooobooot/claude-pet/releases/latest)**
 
-[![Claude Pet in the notch](docs/images/demo-poster.jpg)](https://claudepet.com)
+[![Claude Pet in the notch](docs/images/demo-poster.jpg)](https://github.com/MrRooobooot/claude-pet)
 
 > **Not affiliated with Anthropic.** Claude Pet is an independent, unofficial project. "Claude" and "Claude Code" are
 > trademarks of Anthropic, PBC.
 
 ## Install
 
-1. Download **ClaudePet.dmg** from the [latest release](https://github.com/thomaslorenzini/claude-pet/releases/latest).
+1. Download **ClaudePet.dmg** from the [latest release](https://github.com/MrRooobooot/claude-pet/releases/latest).
 2. Open it and drag **Claude Pet** into Applications.
 3. Open Claude Pet from Applications.
 
@@ -129,7 +129,7 @@ You need macOS 13+ and Swift 5.10+. The Command Line Tools are enough (`xcode-se
 needed.
 
 ```bash
-git clone https://github.com/thomaslorenzini/claude-pet.git
+git clone https://github.com/MrRooobooot/claude-pet.git
 cd claude-pet
 scripts/bundle.sh
 open build/ClaudePet.app

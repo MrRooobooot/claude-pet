@@ -16,7 +16,7 @@ import Sparkle
 final class UpdateChecker: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDelegate {
     /// The old "check once a day" switch (0.1.1): carried over once into Sparkle's own setting.
     private static let legacyEnabledKey = "updateCheckEnabled"
-    static let releasesPage = URL(string: "https://github.com/thomaslorenzini/claude-pet/releases/latest")!
+    static let releasesPage = URL(string: "https://github.com/MrRooobooot/claude-pet/releases/latest")!
 
     enum State: Equatable {
         /// No Sparkle: the bare debug binary is not an app bundle.
