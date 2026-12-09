@@ -1,5 +1,7 @@
 # Claude Pet
 
+[فارسی](README.fa.md)
+
 A pixel-art pet for macOS that lives in your MacBook's notch and reacts to what Claude Code is doing. It thinks while
 Claude thinks, types on a tiny laptop while Claude runs commands, waves at you when Claude needs an answer, and naps
 when nothing happens. When Claude asks for a permission or a question, you can answer right from the notch.
