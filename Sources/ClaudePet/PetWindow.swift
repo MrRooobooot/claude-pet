@@ -319,8 +319,8 @@ final class PetController: NSObject {
         panel.acceptsMouseMovedEvents = true
         listenForMouse()
 
-        if UserDefaults.standard.bool(forKey: Self.notchKey), let geometry = NotchGeometry.find() {
-            dock(in: geometry)
+        if UserDefaults.standard.bool(forKey: Self.notchKey), let found = NotchGeometry.find() {
+            dock(in: found.flipped(to: found.sideTowards(savedFloatingOrigin().x)))
         }
     }
 
@@ -553,7 +553,8 @@ final class PetController: NSObject {
 
     func setNotchMode(_ on: Bool) {
         guard !isTransitioning else { return }
-        if on, mode == .floating, let geometry = NotchGeometry.find() {
+        if on, mode == .floating, let found = NotchGeometry.find() {
+            let geometry = found.flipped(to: found.sideTowards(panel.frame.midX))
             UserDefaults.standard.set(true, forKey: Self.notchKey)
             notch = geometry
             open.snap(to: 0)
@@ -569,6 +570,17 @@ final class PetController: NSObject {
             startFlight(Flight(toNotch: false, start: CACurrentMediaTime(), from: from, to: to))
         }
     }
+
+    #if TEST_CONTROL
+    /// Test build: moves the docked box to the other side of the notch, as a drag across it would.
+    func debugNotchSide(_ side: NotchGeometry.Side) {
+        guard mode == .notch, let g = notch else { return }
+        let flipped = g.flipped(to: side)
+        notch = flipped
+        panel.setFrame(flipped.panelFrame, display: true)
+        layoutNotch()
+    }
+    #endif
 
     /// Live tuning of the box corners, to match the physical notch by eye.
     func tuneNotch(radius: CGFloat?, ear: CGFloat?) {
@@ -868,6 +880,8 @@ final class PetController: NSObject {
         // hovered one: the drop zone looks exactly like the box under the cursor at rest.
         var proximity: CGFloat = 0
         var seat: CGRect?
+        // The seat is on the side of the notch the pointer is on, so the pet docks from either side.
+        if let g = notch { notch = g.flipped(to: g.sideTowards(mouse.x)) }
         if let geometry = notch, geometry.screen.frame.insetBy(dx: 0, dy: -1).contains(mouse) {
             let s = Self.regularRect(matching: geometry.layout(open: 1, expand: 1).sprite)
             let anchor = CGPoint(x: s.minX + d.grab.x * s.width, y: s.minY + d.grab.y * s.height)

@@ -301,6 +301,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSLog("build TEST_CONTROL : /control est actif (jamais dans une version publiée)")
         server.onControl = { [unowned self] control in
             if let notch = control["notch"] as? Bool { self.pet.setNotchMode(notch) }
+            if let side = control["notch_side"] as? String { self.pet.debugNotchSide(side == "left" ? .left : .right) }
             let radius = (control["notch_radius"] as? Double).map { CGFloat($0) }
             let ear = (control["notch_ear"] as? Double).map { CGFloat($0) }
             if radius != nil || ear != nil { self.pet.tuneNotch(radius: radius, ear: ear) }

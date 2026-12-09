@@ -72,6 +72,29 @@ struct NotchGeometry {
     let height: CGFloat
     /// Points per sprite pixel when collapsed, aligned on device pixels so nearest-neighbor stays crisp.
     let collapsedScale: CGFloat
+    /// Which side of the notch the box and the pet sit on. The geometry is written for the right side;
+    /// the left side is its mirror image about the notch's centre.
+    enum Side { case right, left }
+    var side: Side = .right
+
+    /// The notch's centre: the axis of the left side's mirror image.
+    private var mid: CGFloat { (notchMinX + notchMaxX) / 2 }
+
+    /// The same geometry on the other side of the notch.
+    func flipped(to side: Side) -> NotchGeometry {
+        var g = self
+        g.side = side
+        return g
+    }
+
+    /// The side nearer to `x` (a global x): a pet dropped on the left docks on the left.
+    func sideTowards(_ x: CGFloat) -> Side { x < mid ? .left : .right }
+
+    /// Mirrors a global rect about the notch's centre on the left side; the identity on the right.
+    private func onSide(_ r: CGRect) -> CGRect {
+        guard side == .left else { return r }
+        return CGRect(x: 2 * mid - r.maxX, y: r.minY, width: r.width, height: r.height)
+    }
 
     static func find() -> NotchGeometry? {
         for screen in NSScreen.screens {
@@ -133,7 +156,15 @@ struct NotchGeometry {
     /// Closing plays it backwards.
     /// The pet keeps its collapsed seat on the right throughout.
     func requestLayout(open: CGFloat, attention: CGFloat, reveal: CGFloat, contentHeight: CGFloat) -> RequestLayout {
-        var l = layout(open: open, expand: 0)
+        let r = rightRequestLayout(open: open, attention: attention, reveal: reveal, contentHeight: contentHeight)
+        return RequestLayout(
+            box: mirrored(r.box), banner: onSide(r.banner), content: onSide(r.content),
+            bannerAlpha: r.bannerAlpha, contentAlpha: r.contentAlpha
+        )
+    }
+
+    private func rightRequestLayout(open: CGFloat, attention: CGFloat, reveal: CGFloat, contentHeight: CGFloat) -> RequestLayout {
+        var l = rightLayout(open: open, expand: 0)
         let notchBottom = top - height
         let a = min(1.05, max(0, attention)), v = min(1, max(0, reveal))
         let wide = smoothstep(0, 0.5, v), tall = smoothstep(0.5, 1, v)
@@ -187,6 +218,18 @@ struct NotchGeometry {
     /// `open` slides the box out from under the notch (0 = fully hidden behind it), `expand` is the
     /// hover state. Corner radii never change: they are the notch's own, whatever the size.
     func layout(open: CGFloat, expand: CGFloat) -> Layout {
+        mirrored(rightLayout(open: open, expand: expand))
+    }
+
+    private func mirrored(_ l: Layout) -> Layout {
+        var m = l
+        m.box = onSide(l.box)
+        m.sprite = onSide(l.sprite)
+        m.gauges = l.gauges.map(onSide)
+        return m
+    }
+
+    private func rightLayout(open: CGFloat, expand: CGFloat) -> Layout {
         let e = max(-0.2, expand)
         let scale = max(collapsedScale * 0.8, lerp(collapsedScale, Self.expandedScale, e))
         let spriteSize = CGSize(width: CGFloat(SpriteComposer.compactWidth) * scale, height: CGFloat(SpriteComposer.compactHeight) * scale)
@@ -228,8 +271,10 @@ struct NotchGeometry {
 
     /// Compact panel used while docked: big enough for the expanded box plus spring overshoot, the box
     /// sliding back under the notch, and the gauge tooltips below the box.
-    var panelFrame: CGRect {
-        let full = layout(open: 1, expand: 1.25)
+    var panelFrame: CGRect { onSide(rightPanelFrame) }
+
+    private var rightPanelFrame: CGRect {
+        let full = rightLayout(open: 1, expand: 1.25)
         let minX = notchMinX - 12
         let minY = full.box.minY - 44
         return CGRect(x: minX, y: minY, width: full.box.maxX + 240 - minX, height: top - minY)
@@ -237,7 +282,15 @@ struct NotchGeometry {
 
     /// Box outline in the coordinates of a view whose origin sits at `origin` on screen.
     func path(for l: Layout, origin: CGPoint) -> CGPath {
-        let box = l.box.offsetBy(dx: -origin.x, dy: -origin.y)
+        let p = rightPath(for: l, origin: origin)
+        guard side == .left else { return p }
+        // Mirror about the notch's centre, in the view's coordinates.
+        var t = CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 2 * (mid - origin.x), ty: 0)
+        return p.copy(using: &t) ?? p
+    }
+
+    private func rightPath(for l: Layout, origin: CGPoint) -> CGPath {
+        let box = onSide(l.box).offsetBy(dx: -origin.x, dy: -origin.y)
         let L = box.minX, R = box.maxX, T = box.maxY, B = box.minY
         if l.spansNotch {
             // The notch itself, grown: square top against the screen edge, an ear on each side.
