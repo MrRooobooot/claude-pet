@@ -321,14 +321,14 @@ final class HookUpdateView: NSView {
     override func layout() {
         super.layout()
         let l = computeLayout(), size = detailsButton.fittingSize
-        detailsButton.frame = CGRect(x: Self.pad + inner - size.width + 6, y: l.sectionY - 5, width: size.width, height: size.height)
+        detailsButton.frame = RTL.frame(CGRect(x: Self.pad + inner - size.width + 6, y: l.sectionY - 5, width: size.width, height: size.height), in: bounds.width)
     }
 
     // MARK: Text
 
     private func introText(_ theme: PanelTheme) -> NSAttributedString {
         rich(tr("Les hooks de `\(settingsPath)` ont été écrits par une autre version du pet : sans mise à jour, il peut mal suivre Claude. Rien n'est écrit sans ton accord, et le fichier est sauvegardé avant, comme à chaque installation. Les hooks des autres apps ne sont pas touchés.",
-                "The hooks in `\(settingsPath)` were written by another version of the pet: without an update, it may follow Claude badly. Nothing is written without your consent, and the file is backed up first, as for every install. Other apps' hooks are left alone."),
+                "The hooks in `\(settingsPath)` were written by another version of the pet: without an update, it may follow Claude badly. Nothing is written without your consent, and the file is backed up first, as for every install. Other apps' hooks are left alone.", "هوک‌های `\(settingsPath)` را نسخه‌ی دیگری از پت نوشته است: بدون به‌روزرسانی، ممکن است پت Claude را درست دنبال نکند. بدون موافقت تو چیزی نوشته نمی‌شود و فایل، مثل هر نصب دیگری، اول پشتیبان گرفته می‌شود. هوک‌های برنامه‌های دیگر دست‌نخورده می‌مانند."),
              size: 12.5, theme.secondary)
     }
 
@@ -363,7 +363,7 @@ final class HookUpdateView: NSView {
                 default: return tr("autres champs", "other fields")
                 }
             }
-            return tr("Modifié : ", "Changed: ") + fields.joined(separator: ", ")
+            return tr("Modifié : ", "Changed: ") + fields.joined(separator: RTL.isOn ? "، " : ", ")
         }
     }
 
@@ -383,6 +383,8 @@ final class HookUpdateView: NSView {
         style.lineBreakMode = .byCharWrapping
         style.headIndent = ("+ " as NSString).size(withAttributes: [.font: font]).width
         style.paragraphSpacing = 3
+        // Diff lines are code: they keep a left-to-right base in RTL too.
+        if RTL.isOn { style.baseWritingDirection = .leftToRight }
         let lines = Self.diff(lines(change.old), lines(change.new))
         let text = NSMutableAttributedString()
         for (i, line) in lines.enumerated() {
@@ -435,9 +437,12 @@ final class HookUpdateView: NSView {
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byWordWrapping
         style.lineSpacing = 2
+        style.baseWritingDirection = RTL.isOn ? .rightToLeft : .natural
         let result = NSMutableAttributedString()
         for (i, part) in string.components(separatedBy: "`").enumerated() {
-            result.append(NSAttributedString(string: part, attributes: [
+            // In RTL a code run is isolated (LRI…PDI), so its leading "~" and "/" keep their own order.
+            let shown = i % 2 == 1 && RTL.isOn ? "\u{2066}\(part)\u{2069}" : part
+            result.append(NSAttributedString(string: shown, attributes: [
                 .font: i % 2 == 1 ? NSFont.monospacedSystemFont(ofSize: size - 1, weight: .regular) : NSFont.systemFont(ofSize: size),
                 .foregroundColor: color, .paragraphStyle: style,
             ]))
@@ -448,28 +453,31 @@ final class HookUpdateView: NSView {
     // MARK: Drawing
 
     override func draw(_ dirtyRect: NSRect) {
+        RTL.begin(width: bounds.width)
+        defer { RTL.end() }
         let theme = PanelTheme.current(effectiveAppearance)
         theme.background.setFill()
         bounds.fill()
         let l = computeLayout(), pad = Self.pad
 
         drawHeader(theme, y: l.headerY)
-        introText(theme).draw(with: CGRect(x: pad + 2, y: l.introY, width: inner - 4, height: l.introHeight + 2), options: .usesLineFragmentOrigin)
+        RTL.unmirrored(CGRect(x: pad + 2, y: l.introY, width: inner - 4, height: l.introHeight + 2)) { r in
+            introText(theme).draw(with: r, options: .usesLineFragmentOrigin)
+        }
 
         if let banner = l.banner, let error {
             NSBezierPath(roundedRect: banner, xRadius: 11, yRadius: 11).fill(with: PanelTheme.danger.withAlphaComponent(0.12))
             tr("La mise à jour n'a pas abouti", "The update did not complete")
                 .attributed(.systemFont(ofSize: 13, weight: .semibold), theme.text)
                 .draw(at: CGPoint(x: banner.minX + 12, y: banner.minY + 12), width: banner.width - 24)
-            rich(error, size: 12, theme.secondary)
-                .draw(with: CGRect(x: banner.minX + 12, y: banner.minY + 31, width: banner.width - 24, height: banner.height - 40),
-                      options: .usesLineFragmentOrigin)
+            RTL.unmirrored(CGRect(x: banner.minX + 12, y: banner.minY + 31, width: banner.width - 24, height: banner.height - 40)) { r in
+                rich(error, size: 12, theme.secondary).draw(with: r, options: .usesLineFragmentOrigin)
+            }
         }
 
         let count = changes.count
-        (tr("Ce qui change", "What changes") + " · \(count)")
-            .attributed(.systemFont(ofSize: 11, weight: .semibold), theme.tertiary, kern: 0.2)
-            .draw(at: CGPoint(x: pad + 2, y: l.sectionY))
+        RTL.text((tr("Ce qui change", "What changes") + " · \(count)")
+            .attributed(.systemFont(ofSize: 11, weight: .semibold), theme.tertiary, kern: 0.2), at: CGPoint(x: pad + 2, y: l.sectionY))
         NSBezierPath(roundedRect: CGRect(x: pad, y: l.cardY, width: inner, height: l.cardHeight), xRadius: 11, yRadius: 11).fill(with: theme.card)
 
         for (i, (change, row)) in zip(changes, l.rows).enumerated() {
@@ -481,7 +489,7 @@ final class HookUpdateView: NSView {
             let tag = label.attributed(.systemFont(ofSize: 10.5, weight: .semibold), color.blended(withFraction: 0.25, of: theme.text) ?? color)
             let tagRect = CGRect(x: pad + 12, y: row.y + 10, width: max(62, tag.size().width + 14), height: 18)
             NSBezierPath(roundedRect: tagRect, xRadius: 9, yRadius: 9).fill(with: color.withAlphaComponent(0.18))
-            tag.draw(at: CGPoint(x: tagRect.midX - tag.size().width / 2, y: tagRect.minY + (18 - tag.size().height) / 2))
+            RTL.text(tag, at: CGPoint(x: tagRect.midX - tag.size().width / 2, y: tagRect.minY + (18 - tag.size().height) / 2))
 
             let x = tagRect.maxX + 12, width = pad + inner - 12 - x
             let isEvent = change.target != HookSetup.Change.statusLine && change.target != HookSetup.Change.bridge
@@ -493,11 +501,14 @@ final class HookUpdateView: NSView {
             guard showsDetails else { continue }
             let box = CGRect(x: pad + 12, y: row.y + Self.rowHeight, width: inner - 24, height: row.diff + 16)
             NSBezierPath(roundedRect: box, xRadius: 8, yRadius: 8).fill(with: theme.background)
-            diffText(change, theme).draw(with: CGRect(x: box.minX + 8, y: box.minY + 8, width: diffWidth, height: row.diff + 2),
-                                         options: .usesLineFragmentOrigin)
+            RTL.unmirrored(CGRect(x: box.minX + 8, y: box.minY + 8, width: diffWidth, height: row.diff + 2)) { r in
+                diffText(change, theme).draw(with: r, options: .usesLineFragmentOrigin)
+            }
         }
 
-        noteText(theme).draw(with: CGRect(x: pad + 2, y: l.noteY, width: inner - 4, height: l.noteHeight + 2), options: .usesLineFragmentOrigin)
+        RTL.unmirrored(CGRect(x: pad + 2, y: l.noteY, width: inner - 4, height: l.noteHeight + 2)) { r in
+            noteText(theme).draw(with: r, options: .usesLineFragmentOrigin)
+        }
     }
 
     /// The pet on its little stage tile, then the title in the serif, as in the settings window.
@@ -524,7 +535,8 @@ final class HookUpdateView: NSView {
             ctx.interpolationQuality = .none
             ctx.translateBy(x: 0, y: rect.maxY)
             ctx.scaleBy(x: 1, y: -1)
-            ctx.draw(image, in: CGRect(x: rect.minX, y: 0, width: rect.width, height: rect.height))
+            // The pet is a character, not text: it stays upright at its mirrored spot (see RTL).
+            RTL.unmirrored(rect) { r in ctx.draw(image, in: CGRect(x: r.minX, y: 0, width: r.width, height: r.height)) }
             ctx.restoreGState()
         }
         theme.stroke.setStroke()
@@ -534,7 +546,7 @@ final class HookUpdateView: NSView {
         let x = tile.maxX + 16
         tr("Mettre à jour les hooks ?", "Update the hooks?").attributed(.serif(24, weight: .medium), theme.text)
             .draw(at: CGPoint(x: x, y: y - 2), width: pad + inner - x)
-        tr("Claude Pet \(version) les écrit un peu autrement", "Claude Pet \(version) writes them a little differently")
+        tr("Claude Pet \(version) les écrit un peu autrement", "Claude Pet \(version) writes them a little differently", "Claude Pet \(version) آن‌ها را کمی متفاوت می‌نویسد")
             .attributed(.systemFont(ofSize: 12.5), theme.tertiary)
             .draw(at: CGPoint(x: x, y: y + 29), width: pad + inner - x)
     }
@@ -590,11 +602,16 @@ final class HookUpdateFooter: NSView {
         super.layout()
         let update = updateButton.fittingSize, later = laterButton.fittingSize
         let updateWidth = max(120, update.width), laterWidth = max(96, later.width)
-        updateButton.frame = CGRect(x: bounds.width - 24 - updateWidth, y: (bounds.height - update.height) / 2, width: updateWidth, height: update.height)
-        laterButton.frame = CGRect(x: updateButton.frame.minX - 8 - laterWidth, y: updateButton.frame.minY, width: laterWidth, height: later.height)
+        // Logical frames, then mirrored for RTL: Update sits at the start edge, Later beside it.
+        let updateRect = CGRect(x: bounds.width - 24 - updateWidth, y: (bounds.height - update.height) / 2, width: updateWidth, height: update.height)
+        updateButton.frame = RTL.frame(updateRect, in: bounds.width)
+        let laterRect = CGRect(x: updateRect.minX - 8 - laterWidth, y: updateRect.minY, width: laterWidth, height: later.height)
+        laterButton.frame = RTL.frame(laterRect, in: bounds.width)
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        RTL.begin(width: bounds.width)
+        defer { RTL.end() }
         let theme = PanelTheme.current(effectiveAppearance)
         theme.background.setFill()
         bounds.fill()
@@ -617,9 +634,11 @@ final class HookUpdateFooter: NSView {
             done.append(note.attributed(.systemFont(ofSize: 11.5), theme.secondary, wraps: true))
             text = done
         }
-        let width = laterButton.frame.minX - 24 - 16
+        // Measured on the logical layout: the text runs from the start edge up to Later.
+        let width = RTL.frame(laterButton.frame, in: bounds.width).minX - 24 - 16
         let height = min(bounds.height - 8, ceil(text.boundingRect(with: CGSize(width: width, height: 200), options: .usesLineFragmentOrigin).height))
-        text.draw(with: CGRect(x: 26, y: (bounds.height - height) / 2, width: width, height: height),
-                  options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        RTL.unmirrored(CGRect(x: 26, y: (bounds.height - height) / 2, width: width, height: height)) { r in
+            text.draw(with: r, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        }
     }
 }

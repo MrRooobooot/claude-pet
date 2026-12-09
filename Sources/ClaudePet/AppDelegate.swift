@@ -36,6 +36,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         termSource?.setEventHandler { NSApp.terminate(nil) }
         termSource?.resume()
 
+        quotas.onAlert = { kind, window, level in QuotaNotifier.quotaAlert(kind, window, level) }
+
         // Nothing runs (no server, no pet, no icon) before the user has accepted the installation.
         if UserDefaults.standard.bool(forKey: Self.setupAcceptedKey) {
             start()
@@ -311,6 +313,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let reveal = control["reveal"] as? Bool { self.pet.revealRequest(reveal) }
             // Tests: renders the pet's windows to PNG, even with the display asleep.
             if let path = control["snapshot"] as? String { self.pet.snapshot(to: path) }
+            // Tests: shows the gauge detail label the pointer would raise on a ring.
+            if let text = control["pet_tooltip"] as? String {
+                let view = self.pet.view
+                view.tooltip = (text, CGPoint(x: view.bounds.midX, y: view.bounds.maxY - 2))
+            }
             // Tests: presses a request button by its title, as a click would.
             if let title = control["press"] as? String { self.pet.requestView.press(title) }
             if let text = control["type"] as? String { self.pet.requestView.typeOther(text) }
@@ -579,7 +586,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func usageLine() -> String {
         var usage = tr("Compte : ", "Account: ") + usageAPI.status
         if let last = usageAPI.lastSuccess, !usageAPI.isUpToDate {
-            usage += tr(" · il y a \(QuotaStore.duration(last, Date()))", " · \(QuotaStore.duration(last, Date())) ago")
+            usage += tr(" · il y a \(QuotaStore.duration(last, Date()))", " · \(QuotaStore.duration(last, Date())) ago", " · \(QuotaStore.duration(last, Date())) پیش")
         }
         return usage
     }
@@ -661,7 +668,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         view.onRestore = { [unowned self] backup in
             self.runHookAction { try HookSetup.standard.restore(backup) } done: { report in
                 let what = backup.isOriginal ? tr("Copie d'origine restaurée", "Original copy restored")
-                                             : tr("Copie du \(SettingsView.format(backup.date)) restaurée", "Copy from \(SettingsView.format(backup.date)) restored")
+                                             : tr("Copie du \(SettingsView.format(backup.date)) restaurée", "Copy from \(SettingsView.format(backup.date)) restored", "نسخه‌ی \(SettingsView.format(backup.date)) بازگردانی شد")
                 return what + (report.backupURL.map { tr(" · fichier actuel copié dans ", " · current file copied to ") + $0.lastPathComponent } ?? "")
             }
         }
@@ -730,8 +737,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The panel's and the menu's update line; nil while there's nothing to install.
     private var updateLine: String? {
         switch updates.state {
-        case .ready(let version): return tr("Redémarrer pour passer à la v\(version)", "Restart to update to v\(version)")
-        case .available(let version): return tr("Mise à jour disponible : v\(version)…", "Update available: v\(version)…")
+        case .ready(let version): return tr("Redémarrer pour passer à la v\(version)", "Restart to update to v\(version)", "راه‌اندازی مجدد برای رفتن به نسخه‌ی v\(version)")
+        case .available(let version): return tr("Mise à jour disponible : v\(version)…", "Update available: v\(version)…", "به‌روزرسانی موجود است: v\(version)…")
         default: return nil
         }
     }
@@ -744,11 +751,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let tool = tracker.leader?.toolName, display.state == .working { status += " (\(tool))" }
         menu.addItem(disabled: status)
         let count = tracker.sessions.count
-        menu.addItem(disabled: tr(count == 1 ? "1 session suivie" : "\(count) sessions suivies", count == 1 ? "1 session tracked" : "\(count) sessions tracked"))
+        menu.addItem(disabled: tr(count == 1 ? "1 session suivie" : "\(count) sessions suivies", count == 1 ? "1 session tracked" : "\(count) sessions tracked", "\(count) جلسه‌ی دنبال‌شده"))
         menu.addItem(disabled: tr("Serveur : ", "Server: ") + serverStatus)
         var quotaStatus = tr("Quotas (API) : ", "Quotas (API): ") + usageAPI.status
         if let last = usageAPI.lastSuccess, !usageAPI.isUpToDate {
-            quotaStatus += tr(", dernier succès il y a \(QuotaStore.duration(last, Date()))", ", last success \(QuotaStore.duration(last, Date())) ago")
+            quotaStatus += tr(", dernier succès il y a \(QuotaStore.duration(last, Date()))", ", last success \(QuotaStore.duration(last, Date())) ago", "، آخرین موفقیت \(QuotaStore.duration(last, Date())) پیش")
         }
         menu.addItem(disabled: quotaStatus)
         menu.addItem(.separator())

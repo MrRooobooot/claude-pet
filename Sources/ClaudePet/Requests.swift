@@ -203,7 +203,7 @@ final class RequestCenter {
         default:
             let json = (try? JSONSerialization.data(withJSONObject: input, options: [.sortedKeys, .withoutEscapingSlashes]))
                 .map { String(decoding: $0, as: UTF8.self) } ?? ""
-            return .permission(tool: tool, title: tr("Utiliser \(tool)", "Use \(tool)"), body: json, note: nil)
+            return .permission(tool: tool, title: tr("Utiliser \(tool)", "Use \(tool)", "استفاده از \(tool)"), body: json, note: nil)
         }
     }
 }

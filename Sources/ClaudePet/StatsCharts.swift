@@ -21,13 +21,16 @@ class StatsCard: NSView {
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     }
 
-    override func mouseMoved(with event: NSEvent) { hover = convert(event.locationInWindow, from: nil) }
+    // `hover` is in the card's logical (English-order) coordinates, as the drawing is.
+    override func mouseMoved(with event: NSEvent) { hover = RTL.local(convert(event.locationInWindow, from: nil), width: bounds.width) }
     override func mouseExited(with event: NSEvent) { hover = nil }
 
     var f: StatsFrame { frameData }
     var summary: StatsSummary { frameData.to }
 
     override func draw(_ dirtyRect: NSRect) {
+        RTL.begin(width: bounds.width)
+        defer { RTL.end() }
         let theme = PanelTheme.current(effectiveAppearance)
         if drawsBackground {
             let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 16, yRadius: 16)
@@ -56,7 +59,7 @@ class StatsCard: NSView {
 
     func centered(_ text: NSAttributedString, in rect: CGRect) {
         let size = text.size()
-        text.draw(at: CGPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2))
+        RTL.text(text, at: CGPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2))
     }
 
     func empty(_ theme: PanelTheme, in rect: CGRect, _ text: String = tr("Aucune activité sur cette période", "No activity in this period")) {
@@ -103,14 +106,14 @@ class StatsCard: NSView {
                 NSBezierPath(roundedRect: CGRect(x: labelX, y: rowY + 4, width: 8, height: 8), xRadius: 2.5, yRadius: 2.5).fill()
                 labelX += 14
             }
-            labels[i].draw(at: CGPoint(x: labelX, y: rowY))
-            values[i].draw(at: CGPoint(x: rect.maxX - 12 - values[i].size().width, y: rowY))
+            RTL.text(labels[i], at: CGPoint(x: labelX, y: rowY))
+            RTL.text(values[i], at: CGPoint(x: rect.maxX - 12 - values[i].size().width, y: rowY))
             rowY += 19
         }
         if let footerText {
             theme.stroke.setFill()
             CGRect(x: rect.minX + 12, y: rowY + 3, width: rect.width - 24, height: 1).fill()
-            footerText.draw(at: CGPoint(x: rect.minX + 12, y: rowY + 7))
+            RTL.text(footerText, at: CGPoint(x: rect.minX + 12, y: rowY + 7))
         }
     }
 }
@@ -236,19 +239,24 @@ final class StatsChartsPage: StatsPage {
         let gap: CGFloat = 14, kpiHeight: CGFloat = 128, bottomHeight: CGFloat = 248
         // The total is half again as wide as a type.
         let unit = (bounds.width - 4 * gap) / 5.5
+        // Frames are worked out left to right, then mirrored for RTL.
+        let width = bounds.width
         var x: CGFloat = 0
         for (i, card) in kpis.enumerated() {
             let w = i == 0 ? unit * 1.5 : unit
-            card.frame = CGRect(x: x, y: 0, width: w, height: kpiHeight)
+            card.frame = RTL.frame(CGRect(x: x, y: 0, width: w, height: kpiHeight), in: width)
             x += w + gap
         }
         let timelineHeight = max(220, bounds.height - kpiHeight - bottomHeight - 2 * gap)
         timeline.frame = CGRect(x: 0, y: kpiHeight + gap, width: bounds.width, height: timelineHeight)
         let y = timeline.frame.maxY + gap
         let third = (bounds.width - 2 * gap) / 3
-        models.frame = CGRect(x: 0, y: y, width: third * 1.15, height: bottomHeight)
-        hours.frame = CGRect(x: models.frame.maxX + gap, y: y, width: third * 0.95, height: bottomHeight)
-        projects.frame = CGRect(x: hours.frame.maxX + gap, y: y, width: bounds.width - hours.frame.maxX - gap, height: bottomHeight)
+        let modelsRect = CGRect(x: 0, y: y, width: third * 1.15, height: bottomHeight)
+        let hoursRect = CGRect(x: modelsRect.maxX + gap, y: y, width: third * 0.95, height: bottomHeight)
+        let projectsRect = CGRect(x: hoursRect.maxX + gap, y: y, width: bounds.width - hoursRect.maxX - gap, height: bottomHeight)
+        models.frame = RTL.frame(modelsRect, in: width)
+        hours.frame = RTL.frame(hoursRect, in: width)
+        projects.frame = RTL.frame(projectsRect, in: width)
     }
 }
 
@@ -303,15 +311,18 @@ final class KpiCard: StatsCard {
             if isOn {
                 color.setFill()
                 NSBezierPath(ovalIn: box).fill()
-                let check = NSBezierPath()
-                check.move(to: CGPoint(x: box.minX + 4.5, y: box.midY + 0.5))
-                check.line(to: CGPoint(x: box.minX + 7, y: box.midY + 3))
-                check.line(to: CGPoint(x: box.maxX - 4, y: box.midY - 2.5))
-                check.lineWidth = 1.8
-                check.lineCapStyle = .round
-                check.lineJoinStyle = .round
-                NSColor.white.setStroke()
-                check.stroke()
+                // The check is a symbol: it stays upright, at the mirrored spot in RTL.
+                RTL.unmirrored(box) { r in
+                    let check = NSBezierPath()
+                    check.move(to: CGPoint(x: r.minX + 4.5, y: r.midY + 0.5))
+                    check.line(to: CGPoint(x: r.minX + 7, y: r.midY + 3))
+                    check.line(to: CGPoint(x: r.maxX - 4, y: r.midY - 2.5))
+                    check.lineWidth = 1.8
+                    check.lineCapStyle = .round
+                    check.lineJoinStyle = .round
+                    NSColor.white.setStroke()
+                    check.stroke()
+                }
             } else {
                 theme.text.withAlphaComponent(hovered ? 0.4 : 0.22).setStroke()
                 let ring = NSBezierPath(ovalIn: box.insetBy(dx: 0.75, dy: 0.75))
@@ -366,7 +377,7 @@ final class KpiCard: StatsCard {
         let rect = CGRect(x: 18, y: y - 2, width: size.width + 14, height: size.height + 4)
         color.withAlphaComponent(0.14).setFill()
         NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2).fill()
-        pill.draw(at: CGPoint(x: rect.minX + 7, y: y))
+        RTL.text(pill, at: CGPoint(x: rect.minX + 7, y: y))
         summary.query.period.comparison.attributed(.systemFont(ofSize: 11), theme.tertiary)
             .draw(at: CGPoint(x: rect.maxX + 8, y: y), width: bounds.width - rect.maxX - 26)
     }
@@ -395,7 +406,7 @@ final class TimelineCard: StatsCard {
     override func layout() {
         super.layout()
         let size = picker.fittingSize
-        picker.frame = CGRect(x: bounds.width - 18 - size.width, y: 18, width: size.width, height: size.height)
+        picker.frame = RTL.frame(CGRect(x: bounds.width - 18 - size.width, y: 18, width: size.width, height: size.height), in: bounds.width)
     }
 
     private static func unitLength(_ unit: StatsSummary.Unit) -> TimeInterval {
@@ -462,7 +473,7 @@ final class TimelineCard: StatsCard {
             (i == 0 ? theme.text.withAlphaComponent(0.14) : theme.stroke).setStroke()
             line.stroke()
             let label = StatsFormat.compact(top * Double(i) / 4).attributed(.monospacedDigitSystemFont(ofSize: 10.5, weight: .regular), theme.tertiary)
-            label.draw(at: CGPoint(x: plot.minX - 12 - label.size().width, y: y - label.size().height / 2))
+            RTL.text(label, at: CGPoint(x: plot.minX - 12 - label.size().width, y: y - label.size().height / 2))
         }
 
         let length = Self.unitLength(s.unit)
@@ -566,7 +577,7 @@ final class TimelineCard: StatsCard {
             let label = text.attributed(.systemFont(ofSize: 10.5), theme.tertiary)
             let w = label.size().width
             let cx = min(max(x(date), plot.minX + w / 2), plot.maxX - w / 2)
-            label.draw(at: CGPoint(x: cx - w / 2, y: plot.maxY + 9))
+            RTL.text(label, at: CGPoint(x: cx - w / 2, y: plot.maxY + 9))
         }
     }
 
@@ -577,7 +588,7 @@ final class TimelineCard: StatsCard {
             serie.color.setFill()
             NSBezierPath(roundedRect: CGRect(x: x, y: y + 3.5, width: 9, height: 9), xRadius: 3, yRadius: 3).fill()
             let label = serie.label.attributed(.systemFont(ofSize: 11.5), theme.secondary)
-            label.draw(at: CGPoint(x: x + 15, y: y))
+            RTL.text(label, at: CGPoint(x: x + 15, y: y))
             x += 15 + label.size().width + 20
             if x > bounds.width - 100 { break }
         }
@@ -652,7 +663,8 @@ final class ModelsCard: StatsCard {
             ctx.setLineWidth(width)
             ctx.setLineCap(.butt)
             ctx.setStrokeColor(list[i].color.withAlphaComponent(hovered == nil || hovered == i ? 1 : 0.45).cgColor)
-            ctx.addArc(center: center, radius: radius - 8, startAngle: start + gap / 2, endAngle: start + sweep - gap / 2, clockwise: false)
+            let arc = RTL.arc(from: start + gap / 2, to: start + sweep - gap / 2)
+            ctx.addArc(center: center, radius: radius - 8, startAngle: arc.start, endAngle: arc.end, clockwise: arc.clockwise)
             ctx.strokePath()
             start += sweep
         }
@@ -660,8 +672,8 @@ final class ModelsCard: StatsCard {
         let number = StatsFormat.compact(focus.map { $0.tokens } ?? Double(s.total)).attributed(.serif(19, weight: .medium), theme.text)
         let caption = (focus.map { StatsFormat.percent($0.tokens / Double(max(s.total, 1))) } ?? "tokens")
             .attributed(.systemFont(ofSize: 10.5), theme.tertiary)
-        number.draw(at: CGPoint(x: center.x - number.size().width / 2, y: center.y - 15))
-        caption.draw(at: CGPoint(x: center.x - caption.size().width / 2, y: center.y + 7))
+        RTL.text(number, at: CGPoint(x: center.x - number.size().width / 2, y: center.y - 15))
+        RTL.text(caption, at: CGPoint(x: center.x - caption.size().width / 2, y: center.y + 7))
 
         for (i, slice) in list.enumerated() {
             let y = rowTop + CGFloat(i) * 26
@@ -671,8 +683,8 @@ final class ModelsCard: StatsCard {
             let value = StatsFormat.compact(values[i]).attributed(.monospacedDigitSystemFont(ofSize: 12, weight: .semibold), theme.text.withAlphaComponent(dim))
             let share = StatsFormat.percent(values[i] / sum).attributed(.monospacedDigitSystemFont(ofSize: 11, weight: .regular), theme.tertiary)
             let shareX = rowX + rowWidth - 38
-            share.draw(at: CGPoint(x: rowX + rowWidth - share.size().width, y: y + 1))
-            value.draw(at: CGPoint(x: shareX - 8 - value.size().width, y: y))
+            RTL.text(share, at: CGPoint(x: rowX + rowWidth - share.size().width, y: y + 1))
+            RTL.text(value, at: CGPoint(x: shareX - 8 - value.size().width, y: y))
             slice.label.attributed(.systemFont(ofSize: 12.5, weight: .medium), theme.text.withAlphaComponent(dim))
                 .draw(at: CGPoint(x: rowX + 16, y: y), width: shareX - 8 - value.size().width - rowX - 24)
         }
@@ -719,7 +731,7 @@ final class HoursCard: StatsCard {
         }
         for h in [0, 6, 12, 18] {
             let label = StatsFormat.hour(h).attributed(.systemFont(ofSize: 10.5), theme.tertiary)
-            label.draw(at: CGPoint(x: plot.minX + CGFloat(h) * slot, y: plot.maxY + 9))
+            RTL.text(label, at: CGPoint(x: plot.minX + CGFloat(h) * slot, y: plot.maxY + 9))
         }
         if let h = hovered, let hover {
             tooltip(at: CGPoint(x: plot.minX + (CGFloat(h) + 0.5) * slot, y: hover.y),
@@ -751,7 +763,7 @@ final class ProjectsCard: StatsCard {
             let y = body.minY + CGFloat(i) * 33
             let value = f.mix(old[project.name] ?? 0, Double(project.tokens))
             let number = StatsFormat.compact(value).attributed(.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold), theme.secondary)
-            number.draw(at: CGPoint(x: body.maxX - number.size().width, y: y))
+            RTL.text(number, at: CGPoint(x: body.maxX - number.size().width, y: y))
             project.name.attributed(.systemFont(ofSize: 12.5, weight: .medium), theme.text)
                 .draw(at: CGPoint(x: body.minX, y: y - 1), width: body.width - number.size().width - 12)
             let track = CGRect(x: body.minX, y: y + 19, width: body.width, height: 5)
@@ -788,6 +800,8 @@ final class StatsOverviewPage: StatsPage {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        RTL.begin(width: bounds.width)
+        defer { RTL.end() }
         // A comparison to close on, under the cards.
         let theme = PanelTheme.current(effectiveAppearance)
         let s = frameData.to
@@ -798,16 +812,16 @@ final class StatsOverviewPage: StatsPage {
         if ratio >= 1.5 {
             let times = StatsFormat.full(Int(ratio.rounded()))
             text = tr("Vous avez utilisé environ \(times) fois plus de tokens qu'Orgueil et Préjugés.",
-                      "You've used about \(times)× more tokens than Pride and Prejudice.")
+                      "You've used about \(times)× more tokens than Pride and Prejudice.", "حدود \(times) برابر بیشتر از «غرور و تعصب» توکن مصرف کرده‌ای.")
         } else {
             let share = StatsFormat.percent(ratio)
             text = tr("Ces tokens représentent environ \(share) d'Orgueil et Préjugés.",
-                      "That's about \(share) of Pride and Prejudice in tokens.")
+                      "That's about \(share) of Pride and Prejudice in tokens.", "این توکن‌ها حدود \(share) از «غرور و تعصب» را تشکیل می‌دهند.")
         }
         let line = text.attributed(.serif(15).withTraits(.italic), theme.secondary)
         let y = records.frame.maxY + 22
         let size = line.size()
-        line.draw(at: CGPoint(x: (bounds.width - size.width) / 2, y: y))
+        RTL.text(line, at: CGPoint(x: (bounds.width - size.width) / 2, y: y))
     }
 }
 
@@ -906,14 +920,14 @@ final class HeatmapCard: StatsCard {
         var lx = bounds.width - 22
         let more = tr("Plus", "More").attributed(.systemFont(ofSize: 10.5), theme.tertiary)
         lx -= more.size().width
-        more.draw(at: CGPoint(x: lx, y: 44))
+        RTL.text(more, at: CGPoint(x: lx, y: 44))
         for step in (0...4).reversed() {
             lx -= 4 + 11
             fill(step, theme).setFill()
             NSBezierPath(roundedRect: CGRect(x: lx, y: 46, width: 11, height: 11), xRadius: 3, yRadius: 3).fill()
         }
         let less = tr("Moins", "Less").attributed(.systemFont(ofSize: 10.5), theme.tertiary)
-        less.draw(at: CGPoint(x: lx - 6 - less.size().width, y: 44))
+        RTL.text(less, at: CGPoint(x: lx - 6 - less.size().width, y: 44))
 
         // Weekday labels: every other row.
         for row in [0, 2, 4] {
@@ -929,8 +943,8 @@ final class HeatmapCard: StatsCard {
             let x = originX + CGFloat(column) * (cell + gap)
             if month != lastMonth {
                 if lastMonth != -1 || calendar.component(.day, from: columnStart) <= 7 {
-                    StatsFormat.date(columnStart, "MMM").attributed(.systemFont(ofSize: 10.5), theme.tertiary)
-                        .draw(at: CGPoint(x: x, y: originY - 19))
+                    RTL.text(StatsFormat.date(columnStart, "MMM").attributed(.systemFont(ofSize: 10.5), theme.tertiary),
+                             at: CGPoint(x: x, y: originY - 19))
                 }
                 lastMonth = month
             }

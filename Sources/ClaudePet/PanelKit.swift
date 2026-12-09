@@ -41,9 +41,12 @@ extension NSFont {
 }
 
 extension String {
-    func attributed(_ font: NSFont, _ color: NSColor, kern: CGFloat = 0, wraps: Bool = false) -> NSAttributedString {
+    /// `ltr` keeps the run in left-to-right order in Persian too, for keyboard shortcuts such as ⌘Q.
+    func attributed(_ font: NSFont, _ color: NSColor, kern: CGFloat = 0, wraps: Bool = false, ltr: Bool = false) -> NSAttributedString {
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = wraps ? .byWordWrapping : .byTruncatingTail
+        // Persian reads right to left: its natural alignment is right, and mixed lines anchor on Persian.
+        style.baseWritingDirection = ltr ? .leftToRight : (RTL.isOn ? .rightToLeft : .natural)
         return NSAttributedString(string: self, attributes: [
             .font: font, .foregroundColor: color, .kern: kern, .paragraphStyle: style,
         ])
@@ -51,8 +54,14 @@ extension String {
 }
 
 extension NSAttributedString {
-    /// Single line, truncated to `width`, top-left at `point` (flipped views).
+    /// Single line, truncated to `width`, top-left at `point` (flipped views). Inside a view drawn between
+    /// `RTL.begin` and `RTL.end`, it is set back upright and reads right to left (see RTL).
     func draw(at point: CGPoint, width: CGFloat) {
+        RTL.text(self, at: point, width: width)
+    }
+
+    /// The line as drawn without the RTL mirror: what `RTL.text` falls back to.
+    func drawTruncated(at point: CGPoint, width: CGFloat) {
         draw(with: CGRect(x: point.x, y: point.y, width: width, height: size().height),
              options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
@@ -95,8 +104,8 @@ final class SettingRow: NSView {
     override func layout() {
         super.layout()
         let size = accessory.fittingSize
-        accessory.frame = CGRect(x: bounds.width - 12 - size.width, y: (bounds.height - size.height) / 2,
-                                 width: size.width, height: size.height)
+        accessory.frame = CGRect(x: RTL.x(bounds.width - 12 - size.width, width: size.width, in: bounds.width),
+                                 y: (bounds.height - size.height) / 2, width: size.width, height: size.height)
     }
 
     override func updateTrackingAreas() {
@@ -114,18 +123,21 @@ final class SettingRow: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        RTL.begin(width: bounds.width)
+        defer { RTL.end() }
         let theme = PanelTheme.current(effectiveAppearance)
         if hovered, isClickable, isEnabled {
             theme.text.withAlphaComponent(0.04).setFill()
             NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 3), xRadius: 8, yRadius: 8).fill()
         }
         let alpha: CGFloat = isEnabled ? 1 : 0.45
-        let textWidth = accessory.frame.minX - 24
+        // Same width in both directions: the text sits between the 12 pt margin and the control.
+        let textWidth = bounds.width - 36 - accessory.frame.width
         let titleY = (bounds.height - 32) / 2
-        title.attributed(.systemFont(ofSize: 13, weight: .medium), theme.text.withAlphaComponent(alpha))
-            .draw(at: CGPoint(x: 12, y: titleY), width: textWidth)
-        subtitle.attributed(.systemFont(ofSize: 11), theme.tertiary.withAlphaComponent(alpha))
-            .draw(at: CGPoint(x: 12, y: titleY + 18), width: textWidth)
+        RTL.text(title.attributed(.systemFont(ofSize: 13, weight: .medium), theme.text.withAlphaComponent(alpha)),
+                 at: CGPoint(x: 12, y: titleY), width: textWidth)
+        RTL.text(subtitle.attributed(.systemFont(ofSize: 11), theme.tertiary.withAlphaComponent(alpha)),
+                 at: CGPoint(x: 12, y: titleY + 18), width: textWidth)
     }
 }
 
@@ -172,6 +184,8 @@ final class PanelToggle: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        RTL.begin(width: bounds.width)
+        defer { RTL.end() }
         let theme = PanelTheme.current(effectiveAppearance)
         let p = min(1, max(0, position.value))
         let alpha: CGFloat = isEnabled ? 1 : 0.4
@@ -212,7 +226,7 @@ final class SizePicker: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     private func index(at event: NSEvent) -> Int? {
-        let p = convert(event.locationInWindow, from: nil)
+        let p = RTL.local(convert(event.locationInWindow, from: nil), width: bounds.width)
         guard bounds.contains(p) else { return nil }
         return min(Self.scales.count - 1, Int(p.x / cell))
     }
@@ -232,6 +246,8 @@ final class SizePicker: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        RTL.begin(width: bounds.width)
+        defer { RTL.end() }
         let theme = PanelTheme.current(effectiveAppearance)
         for (i, s) in Self.scales.enumerated() {
             let side = CGFloat(4 + 2 * (s - 3))
@@ -361,13 +377,15 @@ final class FooterButton: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        RTL.begin(width: bounds.width)
+        defer { RTL.end() }
         let theme = PanelTheme.current(effectiveAppearance)
         if hovered {
             theme.card.setFill()
             NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7).fill()
         }
         let label = title.attributed(.systemFont(ofSize: 12, weight: .medium), hovered ? theme.text : theme.secondary)
-        let key = shortcut.attributed(.systemFont(ofSize: 11), theme.tertiary)
+        let key = shortcut.attributed(.systemFont(ofSize: 11), theme.tertiary, ltr: true)
         let y = (bounds.height - label.size().height) / 2
         var x: CGFloat = 9
         if showsDot {
@@ -375,8 +393,8 @@ final class FooterButton: NSView {
             NSBezierPath(ovalIn: CGRect(x: x, y: 9, width: 6, height: 6)).fill()
             x += 13
         }
-        label.draw(at: CGPoint(x: x, y: y))
-        key.draw(at: CGPoint(x: x + label.size().width + 7, y: y + 1))
+        RTL.text(label, at: CGPoint(x: x, y: y))
+        RTL.text(key, at: CGPoint(x: x + label.size().width + 7, y: y + 1))
     }
 }
 
@@ -427,6 +445,8 @@ final class PanelPillButton: NSView {
     func press() { if isEnabled { onClick?() } }
 
     override func draw(_ dirtyRect: NSRect) {
+        RTL.begin(width: bounds.width)
+        defer { RTL.end() }
         let theme = PanelTheme.current(effectiveAppearance)
         let alpha: CGFloat = isEnabled ? 1 : 0.4
         let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
@@ -461,6 +481,6 @@ final class PanelPillButton: NSView {
         }
         let label = title.attributed(Self.font, textColor)
         let size = label.size()
-        label.draw(at: CGPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2 - 0.5))
+        RTL.text(label, at: CGPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2 - 0.5))
     }
 }

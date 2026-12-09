@@ -73,7 +73,7 @@ final class EventServer {
                 case .failed(let error):
                     listener?.cancel()
                     guard case .posix(.EADDRINUSE) = error else {
-                        status(tr("erreur port \(port) : \(error)", "port \(port) error: \(error)"))
+                        status(tr("erreur port \(port) : \(error)", "port \(port) error: \(error)", "خطا در پورت \(port): \(error)"))
                         return
                     }
                     self.probe(port) { isPet in
@@ -82,7 +82,7 @@ final class EventServer {
                         } else if attempt + 1 < Self.portAttempts, port < UInt16.max {
                             self.listen(on: port + 1, attempt: attempt + 1)
                         } else {
-                            status(tr("aucun port libre entre \(self.preferredPort) et \(port)", "no free port between \(self.preferredPort) and \(port)"))
+                            status(tr("aucun port libre entre \(self.preferredPort) et \(port)", "no free port between \(self.preferredPort) and \(port)", "هیچ پورت آزادی بین \(self.preferredPort) و \(port) نیست"))
                         }
                     }
                 default:

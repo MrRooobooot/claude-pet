@@ -276,16 +276,23 @@ final class ControlPanelView: NSView {
         notchRow.frame = visibleRow.frame.offsetBy(dx: 0, dy: Self.rowHeight)
         statsRow.frame = notchRow.frame.offsetBy(dx: 0, dy: Self.rowHeight)
         // The footer buttons hang off the right edge, their hover plate aligned with the cards' edge.
+        let w = bounds.width
         let quit = quitButton.fittingSize, settings = settingsButton.fittingSize
-        quitButton.frame = CGRect(x: bounds.width - Self.pad - quit.width + 6, y: footerY, width: quit.width, height: quit.height)
-        settingsButton.frame = CGRect(x: quitButton.frame.minX - settings.width - 2, y: footerY,
+        let quitX = w - Self.pad - quit.width + 6
+        quitButton.frame = CGRect(x: RTL.x(quitX, width: quit.width, in: w), y: footerY, width: quit.width, height: quit.height)
+        let settingsX = quitX - settings.width - 2
+        settingsButton.frame = CGRect(x: RTL.x(settingsX, width: settings.width, in: w), y: footerY,
                                       width: settings.width, height: settings.height)
         // Its dot and text line up with the server's in the footer.
         let update = updateButton.fittingSize
-        updateButton.frame = CGRect(x: Self.pad - 7, y: Self.updateY, width: min(update.width, bounds.width - 2 * Self.pad + 7),
-                                    height: update.height)
+        let updateWidth = min(update.width, w - 2 * Self.pad + 7)
+        updateButton.frame = CGRect(x: RTL.x(Self.pad - 7, width: updateWidth, in: w), y: Self.updateY,
+                                    width: updateWidth, height: update.height)
         removeAllToolTips()
-        addToolTip(CGRect(x: 0, y: footerY, width: settingsButton.frame.minX, height: 24), owner: self, userData: nil)
+        // The server status: the footer space the buttons leave free.
+        let status = RTL.isOn ? CGRect(x: settingsButton.frame.maxX, y: footerY, width: w - settingsButton.frame.maxX, height: 24)
+                              : CGRect(x: 0, y: footerY, width: settingsButton.frame.minX, height: 24)
+        addToolTip(status, owner: self, userData: nil)
     }
 
     @objc func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
@@ -293,6 +300,8 @@ final class ControlPanelView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        RTL.begin(width: bounds.width)
+        defer { RTL.end() }
         let theme = PanelTheme.current(effectiveAppearance)
         let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 14, yRadius: 14)
         theme.background.setFill()
@@ -305,7 +314,7 @@ final class ControlPanelView: NSView {
         sectionTitle(tr("Utilisation", "Usage"), y: Self.usageTitleY, theme: theme)
         let status = model.usageStatus.attributed(.systemFont(ofSize: 11), theme.tertiary)
         let statusWidth = min(status.size().width + 1, inner - 90)
-        status.draw(at: CGPoint(x: bounds.width - pad - statusWidth, y: Self.usageTitleY + 1), width: statusWidth)
+        RTL.text(status, at: CGPoint(x: bounds.width - pad - statusWidth, y: Self.usageTitleY + 1), width: statusWidth)
 
         let column = inner / 3
         for (i, gauge) in model.gauges.prefix(3).enumerated() {
@@ -333,17 +342,18 @@ final class ControlPanelView: NSView {
         (model.serverOK ? PanelTheme.gaugeColors[2] : PanelTheme.danger).setFill()
         NSBezierPath(ovalIn: dot).fill()
         let server = model.server.attributed(.systemFont(ofSize: 11), theme.tertiary)
-        server.draw(at: CGPoint(x: dot.maxX + 7, y: footerY + 5), width: settingsButton.frame.minX - dot.maxX - 12)
+        RTL.text(server, at: CGPoint(x: dot.maxX + 7, y: footerY + 5),
+                 width: RTL.frame(settingsButton.frame, in: bounds.width).minX - dot.maxX - 12)
     }
 
     private func sectionTitle(_ title: String, y: CGFloat, theme: PanelTheme) {
-        title.attributed(.systemFont(ofSize: 11, weight: .semibold), theme.tertiary, kern: 0.2)
-            .draw(at: CGPoint(x: Self.pad + 2, y: y))
+        RTL.text(title.attributed(.systemFont(ofSize: 11, weight: .semibold), theme.tertiary, kern: 0.2),
+                 at: CGPoint(x: Self.pad + 2, y: y))
     }
 
     private func centered(_ text: NSAttributedString, x: CGFloat, width: CGFloat, y: CGFloat) {
         let w = min(text.size().width + 1, width)
-        text.draw(at: CGPoint(x: x + (width - w) / 2, y: y), width: w)
+        RTL.text(text, at: CGPoint(x: x + (width - w) / 2, y: y), width: w)
     }
 
     private func drawRing(_ gauge: QuotaStore.Reading, color: NSColor, center: CGPoint, theme: PanelTheme) {
@@ -357,12 +367,15 @@ final class ControlPanelView: NSView {
         ctx.strokeEllipse(in: CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius))
         ctx.setLineDash(phase: 0, lengths: [])
         if let v = gauge.value, v > 0 {
-            // Clockwise from 12 o'clock; the view is flipped, so "clockwise" on screen is counter-clockwise here.
+            // Clockwise from 12 o'clock on screen. The view is flipped, so that is `clockwise: false`. The RTL
+            // mirror reflects the arc, so in RTL it runs the other way in path terms (`clockwise: true`, end
+            // angle negated): the dial fills the same way on screen in both languages.
             let fill = v >= 0.9 ? PanelTheme.danger : color
+            let sweep = 2 * .pi * CGFloat(min(1, max(0.015, v)))
             ctx.setStrokeColor(fill.cgColor)
             ctx.setLineCap(.round)
-            ctx.addArc(center: center, radius: radius, startAngle: -.pi / 2,
-                       endAngle: -.pi / 2 + 2 * .pi * CGFloat(min(1, max(0.015, v))), clockwise: false)
+            let arc = RTL.arc(from: -.pi / 2, to: -.pi / 2 + sweep)
+            ctx.addArc(center: center, radius: radius, startAngle: arc.start, endAngle: arc.end, clockwise: arc.clockwise)
             ctx.strokePath()
         }
         ctx.restoreGState()
@@ -377,7 +390,7 @@ final class ControlPanelView: NSView {
             number = "—".attributed(.systemFont(ofSize: 14, weight: .medium), theme.tertiary)
         }
         let size = number.size()
-        number.draw(at: CGPoint(x: center.x - size.width / 2, y: center.y - size.height / 2))
+        RTL.text(number, at: CGPoint(x: center.x - size.width / 2, y: center.y - size.height / 2))
     }
 
     /// Tests: the footer buttons and the stage, by name.
@@ -402,6 +415,8 @@ final class ChevronAccessory: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func draw(_ dirtyRect: NSRect) {
+        RTL.begin(width: bounds.width)
+        defer { RTL.end() }
         let theme = PanelTheme.current(effectiveAppearance)
         // Three bars, the gauges' colors.
         for (i, h) in [CGFloat(6), 11, 8].enumerated() {
@@ -439,14 +454,16 @@ final class PetStage: NSView {
     }
 
     override func resetCursorRects() {
-        addCursorRect(spriteRect, cursor: .pointingHand)
+        addCursorRect(RTL.frame(spriteRect, in: bounds.width), cursor: .pointingHand)
     }
 
     override func mouseUp(with event: NSEvent) {
-        if spriteRect.contains(convert(event.locationInWindow, from: nil)) { onPoke?() }
+        if RTL.frame(spriteRect, in: bounds.width).contains(convert(event.locationInWindow, from: nil)) { onPoke?() }
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        RTL.begin(width: bounds.width)
+        defer { RTL.end() }
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let theme = PanelTheme.current(effectiveAppearance)
         let shape = NSBezierPath(roundedRect: bounds, xRadius: 12, yRadius: 12)
@@ -479,7 +496,10 @@ final class PetStage: NSView {
             // CGImage rows go bottom-up in a flipped view.
             ctx.translateBy(x: 0, y: sprite.maxY)
             ctx.scaleBy(x: 1, y: -1)
-            ctx.draw(image, in: CGRect(x: sprite.minX, y: 0, width: sprite.width, height: sprite.height))
+            // The pet is drawn upright in both languages: it is a character, not text.
+            RTL.unmirrored(CGRect(x: sprite.minX, y: 0, width: sprite.width, height: sprite.height)) { rect in
+                ctx.draw(image, in: rect)
+            }
             ctx.restoreGState()
         }
 
@@ -487,7 +507,7 @@ final class PetStage: NSView {
         let x = sprite.maxX + 14, width = bounds.width - x - 14
         var context: [String] = []
         if let project = model.project { context.append(project) }
-        context.append(model.sessions == 0 ? tr("aucune session", "no session") : L10n.plural(model.sessions, "session"))
+        context.append(model.sessions == 0 ? tr("aucune session", "no session") : L10n.plural(model.sessions, tr("session", "session")))
         // English states run longer ("Claude is waiting for you"): the title may take two lines.
         let titleText = "Claude \(model.state.label)".attributed(.serif(20, weight: .medium), theme.text, wraps: true)
         let titleHeight = ceil(titleText.boundingRect(with: CGSize(width: width, height: 60), options: .usesLineFragmentOrigin).height)
@@ -497,12 +517,14 @@ final class PetStage: NSView {
         let dot = CGRect(x: x, y: y + 4, width: 6, height: 6)
         stateColor(theme).setFill()
         NSBezierPath(ovalIn: dot).fill()
-        context.joined(separator: " · ").attributed(.systemFont(ofSize: 11, weight: .medium), theme.tertiary)
-            .draw(at: CGPoint(x: dot.maxX + 6, y: y), width: width - 12)
+        RTL.text(context.joined(separator: " · ").attributed(.systemFont(ofSize: 11, weight: .medium), theme.tertiary),
+                 at: CGPoint(x: dot.maxX + 6, y: y), width: width - 12)
         y += 18
-        titleText.draw(with: CGRect(x: x, y: y, width: width, height: titleHeight), options: .usesLineFragmentOrigin)
+        RTL.unmirrored(CGRect(x: x, y: y, width: width, height: titleHeight)) { rect in
+            titleText.draw(with: rect, options: .usesLineFragmentOrigin)
+        }
         y += titleHeight + 4
-        detail.attributed(.systemFont(ofSize: 12), theme.secondary).draw(at: CGPoint(x: x, y: y), width: width)
+        RTL.text(detail.attributed(.systemFont(ofSize: 12), theme.secondary), at: CGPoint(x: x, y: y), width: width)
     }
 
     private var detail: String {

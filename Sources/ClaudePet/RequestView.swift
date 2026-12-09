@@ -1,5 +1,25 @@
 import AppKit
 
+/// Persian only (nil in English): a line is right-aligned, like the rest of the layout. Its base direction follows
+/// its own letters: a line with Persian letters reads right to left, while a Latin-only line (a question, a name, a
+/// path) keeps a left-to-right base, so its "?" and "." stay at its end. Code stays left-aligned.
+private func lineStyle(for text: String, ltr: Bool) -> NSMutableParagraphStyle? {
+    guard RTL.isOn else { return nil }
+    let style = NSMutableParagraphStyle()
+    let persian = text.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) }
+    style.baseWritingDirection = !ltr && persian ? .rightToLeft : .leftToRight
+    style.alignment = ltr ? .left : .right
+    return style
+}
+
+/// `attributes` with the Persian line style of `text`, if any (see `lineStyle`).
+private func withLine(_ attributes: [NSAttributedString.Key: Any], _ text: String) -> [NSAttributedString.Key: Any] {
+    guard let style = lineStyle(for: text, ltr: false) else { return attributes }
+    var merged = attributes
+    merged[.paragraphStyle] = style
+    return merged
+}
+
 /// What Claude is waiting for, with the buttons to answer: a permission (allow / deny) or the
 /// questions of `AskUserQuestion`, one at a time. Light text on black: it lives in the notch box or
 /// in the floating card, which draw the background.
@@ -77,7 +97,7 @@ final class RequestView: NSView, NSTextFieldDelegate {
         subviews.forEach { $0.removeFromSuperview() }
         guard let request, width > 40 else { return }
         var y: CGFloat = 0
-        let more = waiting > 0 ? " · " + tr("\(waiting) autre\(waiting > 1 ? "s" : "") en attente", "\(waiting) more waiting") : ""
+        let more = waiting > 0 ? " · " + tr("\(waiting) autre\(waiting > 1 ? "s" : "") en attente", "\(waiting) more waiting", "\(waiting) مورد دیگر منتظر است") : ""
 
         switch request.kind {
         case let .permission(tool, title, body, note):
@@ -324,7 +344,7 @@ final class RequestView: NSView, NSTextFieldDelegate {
             .font: NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular),
             .foregroundColor: NSColor.white.withAlphaComponent(0.92),
         ])
-        let label = Self.label(text, lines: 8)
+        let label = Self.label(text, lines: 8, ltr: true)
         label.lineBreakMode = .byCharWrapping
         let h = Self.height(of: label, width: width - 20)
         well.frame = CGRect(x: 0, y: y, width: width, height: h + 14)
@@ -340,21 +360,41 @@ final class RequestView: NSView, NSTextFieldDelegate {
         for button in buttons.reversed() where button.style != .plain {
             let w = button.fittingWidth
             right -= w
-            button.frame = CGRect(x: right, y: y, width: w, height: 28)
+            button.frame = RTL.frame(CGRect(x: right, y: y, width: w, height: 28), in: width)
             right -= 8
             addSubview(button)
         }
         var left: CGFloat = 0
         for button in buttons where button.style == .plain {
             let w = button.fittingWidth
-            button.frame = CGRect(x: left, y: y, width: w, height: 28)
+            button.frame = RTL.frame(CGRect(x: left, y: y, width: w, height: 28), in: width)
             left += w + 8
             addSubview(button)
         }
     }
 
-    private static func label(_ text: NSAttributedString, lines: Int) -> NSTextField {
-        let label = NSTextField(labelWithAttributedString: text)
+    /// Persian: the text takes the line style of `lineStyle`, keeping its own paragraph attributes. English is left as it was.
+    private static func directed(_ text: NSAttributedString, ltr: Bool) -> NSAttributedString {
+        guard let direction = lineStyle(for: text.string, ltr: ltr) else { return text }
+        let styled = NSMutableAttributedString(attributedString: text)
+        var runs: [(NSRange, NSParagraphStyle?)] = []
+        styled.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: styled.length)) { value, range, _ in
+            runs.append((range, value as? NSParagraphStyle))
+        }
+        for (range, value) in runs {
+            let style = (value?.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
+            style.alignment = direction.alignment
+            style.baseWritingDirection = direction.baseWritingDirection
+            style.lineBreakMode = ltr ? .byCharWrapping : .byWordWrapping
+            styled.addAttribute(.paragraphStyle, value: style, range: range)
+        }
+        return styled
+    }
+
+    private static func label(_ text: NSAttributedString, lines: Int, ltr: Bool = false) -> NSTextField {
+        let label = NSTextField(labelWithAttributedString: directed(text, ltr: ltr))
+        // The cell aligns too: NSTextField's natural alignment follows the system direction, not the text.
+        if RTL.isOn { label.alignment = ltr ? .left : .right }
         label.maximumNumberOfLines = lines
         label.lineBreakMode = .byWordWrapping
         label.cell?.wraps = true
@@ -441,6 +481,8 @@ final class PillButton: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        RTL.begin(width: bounds.width)
+        defer { RTL.end() }
         let lift: CGFloat = pressed ? 0.06 : (hovered && enabled ? 0.1 : 0)
         let (fill, text): (NSColor, NSColor) = switch style {
         case .primary: (RequestView.accent.blended(withFraction: lift * 2, of: .white) ?? RequestView.accent, NSColor(white: 0.08, alpha: 1))
@@ -455,37 +497,46 @@ final class PillButton: NSView {
 
         guard style == .option else {
             let size = (title as NSString).size(withAttributes: titleAttributes)
-            (title as NSString).draw(at: CGPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2), withAttributes: titleAttributes)
+            let origin = CGPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2)
+            // Text is drawn upright at its mirrored spot (see RTL).
+            RTL.unmirrored(CGRect(origin: origin, size: size)) { r in
+                (title as NSString).draw(at: r.origin, withAttributes: titleAttributes)
+            }
             return
         }
         if let checked {
-            let box = CGRect(x: 12, y: 9, width: 14, height: 14)
-            let path = NSBezierPath(roundedRect: box, xRadius: 4, yRadius: 4)
-            if checked {
-                RequestView.accent.setFill()
-                path.fill()
-                let mark = NSBezierPath()
-                mark.move(to: CGPoint(x: box.minX + 3.5, y: box.midY))
-                mark.line(to: CGPoint(x: box.minX + 6, y: box.maxY - 3.5))
-                mark.line(to: CGPoint(x: box.maxX - 3, y: box.minY + 3.5))
-                mark.lineWidth = 1.8
-                NSColor(white: 0.08, alpha: 1).setStroke()
-                mark.stroke()
-            } else {
-                NSColor.white.withAlphaComponent(0.4).setStroke()
-                path.lineWidth = 1.2
-                path.stroke()
+            // The box mirrors with the layout. The tick is a symbol, so it stays upright at the mirrored spot.
+            RTL.unmirrored(CGRect(x: 12, y: 9, width: 14, height: 14)) { box in
+                let path = NSBezierPath(roundedRect: box, xRadius: 4, yRadius: 4)
+                if checked {
+                    RequestView.accent.setFill()
+                    path.fill()
+                    let mark = NSBezierPath()
+                    mark.move(to: CGPoint(x: box.minX + 3.5, y: box.midY))
+                    mark.line(to: CGPoint(x: box.minX + 6, y: box.maxY - 3.5))
+                    mark.line(to: CGPoint(x: box.maxX - 3, y: box.minY + 3.5))
+                    mark.lineWidth = 1.8
+                    NSColor(white: 0.08, alpha: 1).setStroke()
+                    mark.stroke()
+                } else {
+                    NSColor.white.withAlphaComponent(0.4).setStroke()
+                    path.lineWidth = 1.2
+                    path.stroke()
+                }
             }
         }
         let x = 12 + checkInset, w = bounds.width - 24 - checkInset
-        let titleRect = (title as NSString).boundingRect(with: CGSize(width: w, height: 1000), options: .usesLineFragmentOrigin, attributes: titleAttributes)
-        (title as NSString).draw(with: CGRect(x: x, y: 8, width: w, height: ceil(titleRect.height)), options: .usesLineFragmentOrigin, attributes: titleAttributes)
+        let optionTitleAttributes = withLine(titleAttributes, title)
+        let titleRect = (title as NSString).boundingRect(with: CGSize(width: w, height: 1000), options: .usesLineFragmentOrigin, attributes: optionTitleAttributes)
+        // Text is drawn upright at its mirrored spot (see RTL), with the same rect and options as before.
+        RTL.unmirrored(CGRect(x: x, y: 8, width: w, height: ceil(titleRect.height))) { r in
+            (title as NSString).draw(with: r, options: .usesLineFragmentOrigin, attributes: optionTitleAttributes)
+        }
         guard !detail.isEmpty else { return }
-        let detailAttributes: [NSAttributedString.Key: Any] = [.font: detailFont, .foregroundColor: NSColor.white.withAlphaComponent(0.55)]
-        (detail as NSString).draw(
-            with: CGRect(x: x, y: 10 + ceil(titleRect.height), width: w, height: 30),
-            options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: detailAttributes
-        )
+        let detailAttributes = withLine([.font: detailFont, .foregroundColor: NSColor.white.withAlphaComponent(0.55)], detail)
+        RTL.unmirrored(CGRect(x: x, y: 10 + ceil(titleRect.height), width: w, height: 30)) { r in
+            (detail as NSString).draw(with: r, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: detailAttributes)
+        }
     }
 }
 
@@ -658,6 +709,7 @@ final class OtherField: NSTextField {
         isSelectable = true
         (cell as? NSTextFieldCell)?.isScrollable = true
         (cell as? NSTextFieldCell)?.wraps = false
+        if RTL.isOn { alignment = .right }
     }
 
     required init?(coder: NSCoder) { fatalError() }

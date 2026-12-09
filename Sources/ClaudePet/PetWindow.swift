@@ -114,10 +114,8 @@ final class PetView: NSView {
     }
 
     private func drawTooltip(_ string: String, anchor: CGPoint) {
-        let text = NSAttributedString(string: string, attributes: [
-            .font: NSFont.systemFont(ofSize: 11, weight: .medium),
-            .foregroundColor: NSColor.white,
-        ])
+        // The detail takes the interface direction: a Persian line reads right to left (see PanelKit).
+        let text = string.attributed(.systemFont(ofSize: 11, weight: .medium), .white)
         let size = text.size()
         var frame = CGRect(x: anchor.x - size.width / 2 - 8, y: anchor.y - 6 - size.height - 8, width: size.width + 16, height: size.height + 8)
         frame.origin.x = min(max(frame.minX, bounds.minX + 2), bounds.maxX - frame.width - 2)

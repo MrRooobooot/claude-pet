@@ -41,6 +41,12 @@ final class QuotaStore {
 
     enum Kind: Int, CaseIterable { case fiveHour, week, context }
 
+    /// Usage levels, in percent, that send one alert per quota window.
+    static let alertLevels: [Double] = [80, 95]
+    private static let firedAlertsKey = "quotaAlerts.fired.v1"
+    /// Called synchronously from `offer` when a quota reaches a new alert level in its current window.
+    var onAlert: ((Kind, Window, Double) -> Void)?
+
     private static let defaultsKey = "quotaWindows.v2"
     static let desktopHistory = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/Claude/plan-usage-history.json")
@@ -133,6 +139,8 @@ final class QuotaStore {
         if let five, five.updated >= (fiveHour?.updated ?? .distantPast) { fiveHour = five }
         if let week, week.updated >= (self.week?.updated ?? .distantPast) { self.week = week }
         save()
+        checkAlerts(.fiveHour, fiveHour)
+        checkAlerts(.week, self.week)
     }
 
     // MARK: Display
@@ -169,7 +177,7 @@ final class QuotaStore {
                 text += tr(" · reset dans ", " · resets in ") + Self.duration(now, reset)
                 note = tr("reset · ", "resets in ") + Self.duration(now, reset)
             }
-            if age > 10 * 60 { text += tr(" · il y a \(Self.duration(w.updated, now))", " · \(Self.duration(w.updated, now)) ago") + " (\(w.source.label))" }
+            if age > 10 * 60 { text += tr(" · il y a \(Self.duration(w.updated, now))", " · \(Self.duration(w.updated, now)) ago", " · \(Self.duration(w.updated, now)) پیش") + " (\(w.source.label))" }
             return Reading(title: title, value: min(1, w.usedPercentage / 100), detail: text, note: note)
         }
 
@@ -207,6 +215,23 @@ final class QuotaStore {
 
     // MARK: Helpers
 
+    /// Fires `onAlert` once per quota window and level: a window is told apart by its reset time, so
+    /// the next window can alert again. A window without a reset time never alerts.
+    private func checkAlerts(_ kind: Kind, _ window: Window?, now: Date = Date()) {
+        var fired = (UserDefaults.standard.dictionary(forKey: Self.firedAlertsKey) as? [String: Double]) ?? [:]
+        // Drop the windows that have ended: their reset time is in the past, so they can't come back.
+        fired = fired.filter { entry in
+            (entry.key.split(separator: "-").last.flatMap { Double($0) } ?? 0) > now.timeIntervalSince1970
+        }
+        defer { UserDefaults.standard.set(fired, forKey: Self.firedAlertsKey) }
+        guard let window, let reset = window.resetsAt, reset > now,
+              let level = Self.alertLevels.filter({ window.usedPercentage >= $0 }).max() else { return }
+        let key = "\(kind.rawValue)-\(Int(reset.timeIntervalSince1970))"
+        guard (fired[key] ?? 0) < level else { return }
+        fired[key] = level
+        onAlert?(kind, window, level)
+    }
+
     private struct Saved: Codable {
         var fiveHour: Window?
         var week: Window?
@@ -230,7 +255,7 @@ final class QuotaStore {
     static func duration(_ from: Date, _ to: Date) -> String {
         let s = max(0, Int(to.timeIntervalSince(from)))
         let d = s / 86400, h = (s % 86400) / 3600, m = (s % 3600) / 60
-        if d > 0 { return h > 0 ? tr("\(d) j \(h) h", "\(d)d \(h)h") : tr("\(d) j", "\(d)d") }
+        if d > 0 { return h > 0 ? tr("\(d) j \(h) h", "\(d)d \(h)h", "\(d) روز \(h) س") : tr("\(d) j", "\(d)d", "\(d) روز") }
         if h > 0 { return String(format: tr("%d h %02d", "%dh %02d"), h, m) }
         return "\(max(1, m)) min"
     }

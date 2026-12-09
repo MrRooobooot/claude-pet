@@ -190,7 +190,7 @@ final class TutorialOverlay: NSObject {
                     The pet changes with what Claude is doing: it thinks, types on its laptop while commands run, and cheers when a task is done.
 
                     When Claude waits for your answer (a permission, a question), the "Claude needs you" banner slides out under the notch. You just hovered it: this is where the request opens, and you answer right here, without going back to Claude.
-                    """))
+                    """, "پت با کاری که Claude انجام می‌دهد عوض می‌شود: فکر می‌کند، وقتی دستورها اجرا می‌شوند روی لپ‌تاپ کوچکش تایپ می‌کند، و وقتی کار تمام شد خوشحالی می‌کند.\n\nوقتی Claude منتظر جواب توست (یک مجوز، یک سؤال)، نوار «Claude به تو نیاز دارد» زیر نات بیرون می‌آید. همین الان رویش مکث کردی: درخواست اینجا باز می‌شود و همین‌جا جواب می‌دهی، بدون اینکه به Claude برگردی."))
         case .floatingIntro:
             kind = .explanation(
                 title: tr("Flottant, il te suit partout", "Floating, it goes anywhere"),
@@ -204,7 +204,7 @@ final class TutorialOverlay: NSObject {
                     Out of the notch, the pet stays wherever you drop it: in a corner, next to your window, on any screen.
 
                     When Claude waits for your answer, a "Claude needs you" pill appears above it. Hover the pet, as you just did: the request opens and you answer without leaving what you're doing.
-                    """))
+                    """, "از نات بیرون، پت همان‌جایی می‌ماند که بگذاریش: گوشه‌ای، کنار پنجره‌ات، روی هر صفحه‌ای.\n\nوقتی Claude منتظر جواب توست، یک قرص «Claude به تو نیاز دارد» بالای پت ظاهر می‌شود. مثل کاری که الان کردی رویش مکث کن: درخواست باز می‌شود و بدون اینکه از کاری که داری می‌کنی بیرون بیایی جواب می‌دهی."))
         default:
             return nil
         }
@@ -817,6 +817,8 @@ final class CaptionView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        RTL.begin(width: bounds.width)
+        defer { RTL.end() }
         let theme = PanelTheme.current(effectiveAppearance)
         let p = parts(theme), l = layout(theme)
         let pill = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: Self.height / 2, yRadius: Self.height / 2)
@@ -832,25 +834,28 @@ final class CaptionView: NSView {
             let capsule = CGRect(x: l.badge, y: mid - size.height / 2 - 3, width: size.width + 14, height: size.height + 6)
             theme.accent.withAlphaComponent(0.14).setFill()
             NSBezierPath(roundedRect: capsule, xRadius: capsule.height / 2, yRadius: capsule.height / 2).fill()
-            b.draw(at: CGPoint(x: capsule.minX + 7, y: capsule.minY + 3))
+            RTL.text(b, at: CGPoint(x: capsule.minX + 7, y: capsule.minY + 3))
         }
         if step == .done {
             // A small accent disc with a tick, the same mark as the onboarding's success.
             let disc = CGRect(x: 16, y: mid - 8, width: 16, height: 16)
             theme.accent.setFill()
             NSBezierPath(ovalIn: disc).fill()
-            let tick = NSBezierPath()
-            tick.move(to: CGPoint(x: disc.minX + 4.5, y: disc.midY + 0.2))
-            tick.line(to: CGPoint(x: disc.minX + 7, y: disc.midY + 2.7))
-            tick.line(to: CGPoint(x: disc.minX + 11.6, y: disc.midY - 2.6))
-            tick.lineWidth = 1.8
-            tick.lineCapStyle = .round
-            tick.lineJoinStyle = .round
-            NSColor.white.setStroke()
-            tick.stroke()
+            // The tick is a symbol: it stays upright at the mirrored spot (see RTL).
+            RTL.unmirrored(disc) { d in
+                let tick = NSBezierPath()
+                tick.move(to: CGPoint(x: d.minX + 4.5, y: d.midY + 0.2))
+                tick.line(to: CGPoint(x: d.minX + 7, y: d.midY + 2.7))
+                tick.line(to: CGPoint(x: d.minX + 11.6, y: d.midY - 2.6))
+                tick.lineWidth = 1.8
+                tick.lineCapStyle = .round
+                tick.lineJoinStyle = .round
+                NSColor.white.setStroke()
+                tick.stroke()
+            }
         }
         let titleSize = p.title.size()
-        p.title.draw(at: CGPoint(x: l.title, y: mid - titleSize.height / 2))
+        RTL.text(p.title, at: CGPoint(x: l.title, y: mid - titleSize.height / 2))
 
         guard skippable else { return }
         theme.stroke.setFill()
@@ -861,14 +866,14 @@ final class CaptionView: NSView {
             NSBezierPath(roundedRect: r, xRadius: r.height / 2, yRadius: r.height / 2).fill()
         }
         let skipSize = p.skip.size()
-        p.skip.draw(at: CGPoint(x: l.skip, y: mid - skipSize.height / 2))
+        RTL.text(p.skip, at: CGPoint(x: l.skip, y: mid - skipSize.height / 2))
         let keySize = p.key.size()
         let cap = CGRect(x: l.key, y: mid - keySize.height / 2 - 1.5, width: keySize.width + 10, height: keySize.height + 3)
         let capPath = NSBezierPath(roundedRect: cap.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4)
         theme.tertiary.withAlphaComponent(0.5).setStroke()
         capPath.lineWidth = 1
         capPath.stroke()
-        p.key.draw(at: CGPoint(x: cap.minX + 5, y: cap.minY + 1.5))
+        RTL.text(p.key, at: CGPoint(x: cap.minX + 5, y: cap.minY + 1.5))
     }
 
     override func updateTrackingAreas() {
@@ -876,7 +881,8 @@ final class CaptionView: NSView {
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     }
 
-    private func local(_ event: NSEvent) -> CGPoint { convert(event.locationInWindow, from: nil) }
+    /// Mirrored for RTL, like the drawing, so the logical skip rect is hit where it is drawn.
+    private func local(_ event: NSEvent) -> CGPoint { RTL.local(convert(event.locationInWindow, from: nil), width: bounds.width) }
 
     override func mouseMoved(with event: NSEvent) { skipHovered = skipRect.contains(local(event)) }
     override func mouseEntered(with event: NSEvent) { skipHovered = skipRect.contains(local(event)) }

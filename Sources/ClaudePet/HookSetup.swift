@@ -257,7 +257,7 @@ struct HookSetup {
         let (url, text, settings) = try load()
         if let hooks = settings["hooks"], case .object = hooks {} else if settings["hooks"] != nil {
             throw Failure(message: tr("« hooks » n'est pas un objet dans \(url.path) : rien n'a été modifié.",
-                                      "\"hooks\" is not an object in \(url.path): nothing was changed."))
+                                      "\"hooks\" is not an object in \(url.path): nothing was changed.", "«hooks» شیء نیست در \(url.path): چیزی تغییر نکرد."))
         }
         if let text { try keepOriginal(text, of: url) }
         var updated = settings
@@ -321,7 +321,7 @@ struct HookSetup {
     @discardableResult
     func restore(_ backup: Backup) throws -> Report {
         guard let text = try? String(contentsOf: backup.url, encoding: .utf8) else {
-            throw Failure(message: tr("Copie illisible : \(backup.url.path).", "Unreadable copy: \(backup.url.path)."))
+            throw Failure(message: tr("Copie illisible : \(backup.url.path).", "Unreadable copy: \(backup.url.path).", "نسخه‌ی خوانده‌نشدنی: \(backup.url.path)."))
         }
         let restored: JSON
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -372,7 +372,7 @@ struct HookSetup {
             keepStatusLine(beside: copy)
         } catch {
             throw Failure(message: tr("Copie d'origine impossible, rien n'a été modifié : \(error.localizedDescription)",
-                                      "Could not make the original copy, nothing was changed: \(error.localizedDescription)"))
+                                      "Could not make the original copy, nothing was changed: \(error.localizedDescription)", "ساخت نسخه‌ی اصلی ممکن نشد، چیزی تغییر نکرد: \(error.localizedDescription)"))
         }
     }
 
@@ -472,12 +472,12 @@ struct HookSetup {
         let url = settingsURL.resolvingSymlinksInPath()
         guard FileManager.default.fileExists(atPath: url.path) else { return (url, nil, .object([])) }
         guard let text = try? String(contentsOf: url, encoding: .utf8) else {
-            throw Failure(message: tr("Impossible de lire \(url.path).", "Cannot read \(url.path)."))
+            throw Failure(message: tr("Impossible de lire \(url.path).", "Cannot read \(url.path).", "خواندن \(url.path) ممکن نیست."))
         }
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return (url, text, .object([])) }
         guard let json = try? JSON.parse(text), case .object = json else {
             throw Failure(message: tr("\(url.path) n'est pas un objet JSON valide : rien n'a été modifié.",
-                                      "\(url.path) is not a valid JSON object: nothing was changed."))
+                                      "\(url.path) is not a valid JSON object: nothing was changed.", "\(url.path) یک شیء JSON معتبر نیست: چیزی تغییر نکرد."))
         }
         return (url, text, json)
     }
@@ -500,7 +500,7 @@ struct HookSetup {
             keepStatusLine(beside: backup)
         } catch {
             throw Failure(message: tr("Sauvegarde impossible, rien n'a été modifié : \(error.localizedDescription)",
-                                      "Backup failed, nothing was changed: \(error.localizedDescription)"))
+                                      "Backup failed, nothing was changed: \(error.localizedDescription)", "پشتیبان‌گیری ناموفق بود، چیزی تغییر نکرد: \(error.localizedDescription)"))
         }
         return backup
     }
@@ -522,7 +522,7 @@ struct HookSetup {
         } catch {
             try? fm.removeItem(at: tmp)
             throw Failure(message: tr("Écriture de \(url.path) impossible : \(error.localizedDescription)",
-                                      "Cannot write \(url.path): \(error.localizedDescription)"))
+                                      "Cannot write \(url.path): \(error.localizedDescription)", "نوشتن در \(url.path) ممکن نیست: \(error.localizedDescription)"))
         }
     }
 
@@ -538,7 +538,7 @@ struct HookSetup {
             try Data(text.utf8).write(to: url, options: .atomic)
         } catch {
             throw Failure(message: tr("Écriture de \(url.path) impossible : \(error.localizedDescription)",
-                                      "Cannot write \(url.path): \(error.localizedDescription)"))
+                                      "Cannot write \(url.path): \(error.localizedDescription)", "نوشتن در \(url.path) ممکن نیست: \(error.localizedDescription)"))
         }
     }
 }

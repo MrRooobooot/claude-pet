@@ -330,24 +330,28 @@ final class StatsView: NSView {
     override func layout() {
         super.layout()
         let pad = Self.pad
+        // Frames are worked out left to right, then mirrored for RTL.
+        let width = bounds.width
         let pageSize = pagePicker.fittingSize
-        pagePicker.frame = CGRect(x: bounds.width - pad - pageSize.width, y: 42, width: pageSize.width, height: pageSize.height)
+        pagePicker.frame = RTL.frame(CGRect(x: width - pad - pageSize.width, y: 42, width: pageSize.width, height: pageSize.height), in: width)
         let periodSize = periodPicker.fittingSize
-        periodPicker.frame = CGRect(x: pad, y: 92, width: periodSize.width, height: periodSize.height)
-        var x = bounds.width - pad
+        periodPicker.frame = RTL.frame(CGRect(x: pad, y: 92, width: periodSize.width, height: periodSize.height), in: width)
+        var x = width - pad
         for chip in chips.reversed() {
             let size = chip.fittingSize
             x -= size.width
-            chip.frame = CGRect(x: x, y: 93, width: size.width, height: size.height)
+            chip.frame = RTL.frame(CGRect(x: x, y: 93, width: size.width, height: size.height), in: width)
             x -= 8
         }
         let pill = modelPill.fittingSize
-        modelPill.frame = CGRect(x: x - 8 - pill.width, y: 93, width: pill.width, height: pill.height)
+        modelPill.frame = RTL.frame(CGRect(x: x - 8 - pill.width, y: 93, width: pill.width, height: pill.height), in: width)
         let content = CGRect(x: pad, y: Self.headerHeight, width: bounds.width - 2 * pad, height: bounds.height - Self.headerHeight - 24)
         pages.forEach { $0.frame = content }
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        RTL.begin(width: bounds.width)
+        defer { RTL.end() }
         let theme = PanelTheme.current(effectiveAppearance)
         theme.background.setFill()
         bounds.fill()
@@ -358,7 +362,7 @@ final class StatsView: NSView {
         if loading && ledgerInfo.count == 0 {
             info += tr("lecture des transcripts…", "reading transcripts…")
         } else {
-            info += StatsFormat.full(ledgerInfo.count) + " " + tr(ledgerInfo.count > 1 ? "réponses" : "réponse", ledgerInfo.count == 1 ? "response" : "responses")
+            info += StatsFormat.full(ledgerInfo.count) + " " + tr(ledgerInfo.count > 1 ? "réponses" : "réponse", ledgerInfo.count == 1 ? "response" : "responses", "پاسخ")
             if let first = ledgerInfo.first {
                 info += tr(" depuis le ", " since ") + StatsFormat.date(first, "d MMMM yyyy")
             }
@@ -390,7 +394,7 @@ final class StatsView: NSView {
     func hover(at point: CGPoint?) {
         for page in pages where !page.isHidden {
             for card in page.subviews.compactMap({ $0 as? StatsCard }) {
-                let local = point.map { card.convert($0, from: self) }
+                let local = point.map { RTL.local(card.convert($0, from: self), width: card.bounds.width) }
                 card.hover = local.flatMap { card.bounds.contains($0) ? $0 : nil }
             }
         }
@@ -483,7 +487,7 @@ final class SegmentedPicker: NSView {
     }
 
     private func index(at event: NSEvent) -> Int? {
-        let p = convert(event.locationInWindow, from: nil)
+        let p = RTL.local(convert(event.locationInWindow, from: nil), width: bounds.width)
         return options.indices.first { rect($0).insetBy(dx: 0, dy: -3).contains(p) }
     }
 
@@ -503,6 +507,8 @@ final class SegmentedPicker: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        RTL.begin(width: bounds.width)
+        defer { RTL.end() }
         let theme = PanelTheme.current(effectiveAppearance)
         let dark = theme.background == PanelTheme.dark.background
         let radius = bounds.height / 2
@@ -525,7 +531,7 @@ final class SegmentedPicker: NSView {
             let color = i == selected ? theme.text : i == hovered ? theme.text.withAlphaComponent(0.8) : theme.secondary
             let label = option.attributed(font, color)
             let size = label.size()
-            label.draw(at: CGPoint(x: r.midX - size.width / 2, y: r.midY - size.height / 2 - 0.5))
+            RTL.text(label, at: CGPoint(x: r.midX - size.width / 2, y: r.midY - size.height / 2 - 0.5))
         }
     }
 }
@@ -567,6 +573,8 @@ final class KindChip: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        RTL.begin(width: bounds.width)
+        defer { RTL.end() }
         let theme = PanelTheme.current(effectiveAppearance)
         let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: bounds.height / 2, yRadius: bounds.height / 2)
         if isOn {
@@ -590,7 +598,7 @@ final class KindChip: NSView {
             ring.stroke()
         }
         let label = kind.title.attributed(Self.font, isOn ? theme.text : theme.tertiary)
-        label.draw(at: CGPoint(x: dot.maxX + 7, y: (bounds.height - label.size().height) / 2 - 0.5))
+        RTL.text(label, at: CGPoint(x: dot.maxX + 7, y: (bounds.height - label.size().height) / 2 - 0.5))
     }
 }
 
@@ -621,6 +629,8 @@ final class MenuPill: NSView {
     override func mouseDown(with event: NSEvent) { onClick?() }
 
     override func draw(_ dirtyRect: NSRect) {
+        RTL.begin(width: bounds.width)
+        defer { RTL.end() }
         let theme = PanelTheme.current(effectiveAppearance)
         let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: bounds.height / 2, yRadius: bounds.height / 2)
         theme.card.setFill()
@@ -646,7 +656,7 @@ final class MenuPill: NSView {
         }
         let textX = 14 + dotsWidth
         let label = title.attributed(Self.font, theme.text)
-        label.draw(at: CGPoint(x: textX, y: (bounds.height - label.size().height) / 2 - 0.5))
+        RTL.text(label, at: CGPoint(x: textX, y: (bounds.height - label.size().height) / 2 - 0.5))
         // Chevron.
         let c = CGPoint(x: bounds.width - 15, y: bounds.midY + 0.5)
         let chevron = NSBezierPath()

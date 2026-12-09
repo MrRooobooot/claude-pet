@@ -378,17 +378,21 @@ final class SettingsView: NSView {
         releaseRow.isHidden = !dataRows.contains(releaseRow)
         connectRow.isHidden = !dataRows.contains(connectRow)
 
+        // Positions are worked out left to right, then mirrored for RTL.
         let install = installButton.fittingSize
-        installButton.frame = CGRect(x: pad + 12, y: l.actionsY + 12, width: max(104, install.width), height: install.height)
+        let installRect = CGRect(x: pad + 12, y: l.actionsY + 12, width: max(104, install.width), height: install.height)
+        installButton.frame = RTL.frame(installRect, in: bounds.width)
         let uninstall = uninstallButton.fittingSize
-        uninstallButton.frame = CGRect(x: installButton.frame.maxX + 8, y: l.actionsY + 12,
-                                       width: max(104, uninstall.width), height: uninstall.height)
+        let uninstallRect = CGRect(x: installRect.maxX + 8, y: l.actionsY + 12,
+                                   width: max(104, uninstall.width), height: uninstall.height)
+        uninstallButton.frame = RTL.frame(uninstallRect, in: bounds.width)
 
         for (i, button) in [restoreOriginalButton, restoreLatestButton].enumerated() {
             let size = button.fittingSize, width = max(92, size.width)
             button.isHidden = i >= l.backupRows
-            button.frame = CGRect(x: pad + inner - 12 - width, y: l.backupsCardY + CGFloat(i) * Self.backupRowHeight + (Self.backupRowHeight - size.height) / 2,
-                                  width: width, height: size.height)
+            let rect = CGRect(x: pad + inner - 12 - width, y: l.backupsCardY + CGFloat(i) * Self.backupRowHeight + (Self.backupRowHeight - size.height) / 2,
+                              width: width, height: size.height)
+            button.frame = RTL.frame(rect, in: bounds.width)
         }
     }
 
@@ -414,7 +418,7 @@ final class SettingsView: NSView {
         (notchRow.accessory as! PanelToggle).isOn = m.notch
 
         sizeRow.title = tr("Taille", "Size")
-        sizeRow.subtitle = tr("Pixels ×\(m.scale)", "Pixels ×\(m.scale)")
+        sizeRow.subtitle = tr("Pixels ×\(m.scale)", "Pixels ×\(m.scale)", "پیکسل ×\(m.scale)")
         sizeRow.isClickable = false
         (sizeRow.accessory as! SizePicker).scale = m.scale
 
@@ -485,13 +489,13 @@ final class SettingsView: NSView {
         let releaseButton = releaseRow.accessory as! PanelPillButton
         switch m.update {
         case .ready(let version):
-            releaseRow.title = tr("Version \(version) prête", "Version \(version) ready")
+            releaseRow.title = tr("Version \(version) prête", "Version \(version) ready", "نسخه‌ی \(version) آماده است")
             releaseRow.subtitle = tr("Téléchargée et vérifiée · installée à la fermeture de l'app", "Downloaded and verified · installed when the app quits")
             releaseButton.title = tr("Redémarrer", "Restart")
             releaseButton.style = .primary
             releaseButton.isEnabled = true
         case .available(let version):
-            releaseRow.title = tr("Version \(version) disponible", "Version \(version) available")
+            releaseRow.title = tr("Version \(version) disponible", "Version \(version) available", "نسخه‌ی \(version) موجود است")
             releaseRow.subtitle = tr("Signée par l'auteur, vérifiée avant d'être installée", "Signed by the author, verified before it's installed")
             releaseButton.title = tr("Installer", "Install")
             releaseButton.style = .primary
@@ -532,19 +536,19 @@ final class SettingsView: NSView {
         let checked = m.updateLastCheck.map {
             Date().timeIntervalSince($0) < 60
                 ? tr(" · vérifié à l'instant", " · checked just now")
-                : tr(" · vérifié il y a \(QuotaStore.duration($0, Date()))", " · checked \(QuotaStore.duration($0, Date())) ago")
+                : tr(" · vérifié il y a \(QuotaStore.duration($0, Date()))", " · checked \(QuotaStore.duration($0, Date())) ago", " · \(QuotaStore.duration($0, Date())) پیش بررسی شد")
         } ?? ""
         let current = m.updateCurrent ?? "?"
         switch m.update {
         case .unavailable: return tr("Seulement pour l'app installée", "Only for the installed app")
         case _ where !m.updateAutomatic:
-            return tr("Désactivées : rien sans « Vérifier » · v\(current)", "Off: nothing until “Check” · v\(current)") + checked
+            return tr("Désactivées : rien sans « Vérifier » · v\(current)", "Off: nothing until “Check” · v\(current)", "خاموش: بدون «بررسی» چیزی نیست · v\(current)") + checked
         case .notChecked: return tr("Téléchargées et installées toutes seules · pas encore vérifié", "Downloaded and installed by themselves · not checked yet")
         case .checking: return tr("Vérification sur GitHub…", "Checking on GitHub…")
-        case .upToDate: return tr("À jour (v\(current))", "Up to date (v\(current))") + checked
+        case .upToDate: return tr("À jour (v\(current))", "Up to date (v\(current))", "به‌روز (v\(current))") + checked
         // The row below says which version is out.
-        case .available, .ready: return tr("Tu as la v\(current)", "You have v\(current)") + checked
-        case .failed(let message): return tr("Échec : \(message)", "Failed: \(message)")
+        case .available, .ready: return tr("Tu as la v\(current)", "You have v\(current)", "نسخه‌ی \(current) را داری") + checked
+        case .failed(let message): return tr("Échec : \(message)", "Failed: \(message)", "ناموفق: \(message)")
         }
     }
 
@@ -683,9 +687,8 @@ final class SettingsView: NSView {
 
     private func drawBackups(_ theme: PanelTheme, _ l: Layout) {
         let pad = Self.pad
-        tr("Copies de settings.json", "Copies of settings.json")
-            .attributed(.systemFont(ofSize: 11, weight: .medium), theme.tertiary)
-            .draw(at: CGPoint(x: pad + 2, y: l.backupsTitleY))
+        RTL.text(tr("Copies de settings.json", "Copies of settings.json")
+            .attributed(.systemFont(ofSize: 11, weight: .medium), theme.tertiary), at: CGPoint(x: pad + 2, y: l.backupsTitleY))
         drawCard(CGRect(x: pad, y: l.backupsCardY, width: inner, height: CGFloat(l.backupRows) * Self.backupRowHeight), theme: theme)
         var rows: [(String, String, Bool)] = []
         if let original = model.originalBackup {
@@ -700,17 +703,20 @@ final class SettingsView: NSView {
         for (i, row) in rows.enumerated() {
             let y = l.backupsCardY + CGFloat(i) * Self.backupRowHeight
             if i > 0 { hairline(y, theme: theme) }
-            let width = restoreOriginalButton.frame.minX - pad - 24
+            let width = RTL.frame(restoreOriginalButton.frame, in: bounds.width).minX - pad - 24
             let alpha: CGFloat = row.2 ? 1 : 0.6
-            row.0.attributed(.systemFont(ofSize: 13, weight: .medium), theme.text.withAlphaComponent(alpha))
-                .draw(at: CGPoint(x: pad + 12, y: y + 9), width: width)
-            row.1.attributed(.systemFont(ofSize: 11), theme.tertiary).draw(at: CGPoint(x: pad + 12, y: y + 27), width: width)
+            RTL.text(row.0.attributed(.systemFont(ofSize: 13, weight: .medium), theme.text.withAlphaComponent(alpha)),
+                     at: CGPoint(x: pad + 12, y: y + 9), width: width)
+            RTL.text(row.1.attributed(.systemFont(ofSize: 11), theme.tertiary), at: CGPoint(x: pad + 12, y: y + 27), width: width)
         }
-        warningText(theme).draw(with: CGRect(x: pad + 2, y: l.warningY, width: inner - 4, height: l.warningHeight + 2),
-                                options: .usesLineFragmentOrigin)
+        RTL.unmirrored(CGRect(x: pad + 2, y: l.warningY, width: inner - 4, height: l.warningHeight + 2)) { rect in
+            warningText(theme).draw(with: rect, options: .usesLineFragmentOrigin)
+        }
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        RTL.begin(width: bounds.width)
+        defer { RTL.end() }
         let theme = PanelTheme.current(effectiveAppearance)
         theme.background.setFill()
         bounds.fill()
@@ -739,7 +745,7 @@ final class SettingsView: NSView {
         let usage = model.usageStatus.attributed(.systemFont(ofSize: 11), theme.tertiary)
         let usageWidth = min(usage.size().width + 1, inner - 120)
         let usageX = pad + inner - 2 - usageWidth
-        usage.draw(at: CGPoint(x: usageX, y: l.dataTitleY + 1), width: usageWidth)
+        RTL.text(usage, at: CGPoint(x: usageX, y: l.dataTitleY + 1), width: usageWidth)
         let usageColor: NSColor
         switch model.usageHealthy {
         case true?: usageColor = PanelTheme.gaugeColors[2]
@@ -752,23 +758,24 @@ final class SettingsView: NSView {
         // Claude Code.
         sectionTitle("Claude Code", y: l.hooksTitleY, theme: theme)
         // The file every action reads and writes.
-        let path = model.settingsPath.attributed(.monospacedSystemFont(ofSize: 10.5, weight: .regular), theme.tertiary)
+        let path = model.settingsPath.attributed(.monospacedSystemFont(ofSize: 10.5, weight: .regular), theme.tertiary, ltr: true)
         let pathWidth = min(path.size().width + 1, inner - 120)
-        path.draw(at: CGPoint(x: pad + inner - 2 - pathWidth, y: l.hooksTitleY + 1.5), width: pathWidth)
+        RTL.text(path, at: CGPoint(x: pad + inner - 2 - pathWidth, y: l.hooksTitleY + 1.5), width: pathWidth)
         drawCard(CGRect(x: pad, y: l.hooksCardY, width: inner, height: l.hooksCardHeight), theme: theme)
         drawHookStatus(theme, y: l.hooksCardY)
         hairline(l.actionsY, theme: theme)
-        messageText(theme).draw(with: CGRect(x: pad + 12, y: l.messageY, width: inner - 24, height: l.messageHeight + 2),
-                                options: .usesLineFragmentOrigin)
+        RTL.unmirrored(CGRect(x: pad + 12, y: l.messageY, width: inner - 24, height: l.messageHeight + 2)) { rect in
+            messageText(theme).draw(with: rect, options: .usesLineFragmentOrigin)
+        }
         drawBackups(theme, l)
 
         // Footer: version on the left, the hooks' server on the right.
         let version = "Claude Pet \(model.version)".attributed(.systemFont(ofSize: 11), theme.tertiary)
-        version.draw(at: CGPoint(x: pad + 2, y: l.footerY))
+        RTL.text(version, at: CGPoint(x: pad + 2, y: l.footerY))
         let server = model.server.attributed(.systemFont(ofSize: 11), theme.tertiary)
         let serverWidth = min(server.size().width + 1, inner - version.size().width - 40)
         let serverX = pad + inner - 2 - serverWidth
-        server.draw(at: CGPoint(x: serverX, y: l.footerY), width: serverWidth)
+        RTL.text(server, at: CGPoint(x: serverX, y: l.footerY), width: serverWidth)
         (model.serverOK ? PanelTheme.gaugeColors[2] : PanelTheme.danger).setFill()
         NSBezierPath(ovalIn: CGRect(x: serverX - 13, y: l.footerY + 4.5, width: 6, height: 6)).fill()
     }
@@ -803,7 +810,10 @@ final class SettingsView: NSView {
             ctx.interpolationQuality = .none
             ctx.translateBy(x: 0, y: rect.maxY)
             ctx.scaleBy(x: 1, y: -1)
-            ctx.draw(image, in: CGRect(x: rect.minX, y: 0, width: rect.width, height: rect.height))
+            // The pet is drawn upright in both languages: it is a character, not text.
+            RTL.unmirrored(CGRect(x: rect.minX, y: 0, width: rect.width, height: rect.height)) { r in
+                ctx.draw(image, in: r)
+            }
             ctx.restoreGState()
         }
         theme.stroke.setStroke()
@@ -811,11 +821,10 @@ final class SettingsView: NSView {
         shape.stroke()
 
         let x = tile.maxX + 16
-        tr("Réglages", "Settings").attributed(.serif(24, weight: .medium), theme.text)
-            .draw(at: CGPoint(x: x, y: y), width: inner - x)
-        tr("Ta mascotte, et son lien avec Claude Code", "Your pet, and how it hears from Claude Code")
-            .attributed(.systemFont(ofSize: 12.5), theme.tertiary)
-            .draw(at: CGPoint(x: x, y: y + 31), width: inner - x)
+        RTL.text(tr("Réglages", "Settings").attributed(.serif(24, weight: .medium), theme.text),
+                 at: CGPoint(x: x, y: y), width: inner - x)
+        RTL.text(tr("Ta mascotte, et son lien avec Claude Code", "Your pet, and how it hears from Claude Code")
+            .attributed(.systemFont(ofSize: 12.5), theme.tertiary), at: CGPoint(x: x, y: y + 31), width: inner - x)
     }
 
     private func drawHookStatus(_ theme: PanelTheme, y: CGFloat) {
@@ -823,7 +832,7 @@ final class SettingsView: NSView {
         let badge = CGRect(x: pad + 14, y: y + (Self.statusBlockHeight - 28) / 2, width: 28, height: 28)
         let color: NSColor, title: String, detail: String
         let s = model.hooks
-        let counts = s.map { tr("\($0.installedHooks) hooks sur \($0.expectedHooks)", "\($0.installedHooks) of \($0.expectedHooks) hooks") } ?? ""
+        let counts = s.map { tr("\($0.installedHooks) hooks sur \($0.expectedHooks)", "\($0.installedHooks) of \($0.expectedHooks) hooks", "\($0.installedHooks) از \($0.expectedHooks) هوک") } ?? ""
         var line = s.map { $0.statusLineBridged ? tr("ligne de statut reliée", "status line bridged") : tr("ligne de statut non reliée", "status line not bridged") } ?? ""
         if let s, s.statusLineBridged, !s.bridgeScriptPresent { line += tr(" · script du pont absent", " · bridge script missing") }
         switch hookState {
@@ -850,13 +859,13 @@ final class SettingsView: NSView {
         }
         color.setFill()
         NSBezierPath(ovalIn: badge).fill()
-        drawGlyph(hookState, in: badge)
+        // The check or dash keeps its direction: it is a symbol, not text.
+        RTL.unmirrored(badge) { drawGlyph(hookState, in: $0) }
 
         let x = badge.maxX + 12, width = inner - (x - pad) - 12
-        tr("Intégration : ", "Integration: ").appending(title)
-            .attributed(.systemFont(ofSize: 13, weight: .medium), theme.text)
-            .draw(at: CGPoint(x: x, y: y + 15), width: width)
-        detail.attributed(.systemFont(ofSize: 11), theme.tertiary).draw(at: CGPoint(x: x, y: y + 34), width: width)
+        RTL.text(tr("Intégration : ", "Integration: ").appending(title)
+            .attributed(.systemFont(ofSize: 13, weight: .medium), theme.text), at: CGPoint(x: x, y: y + 15), width: width)
+        RTL.text(detail.attributed(.systemFont(ofSize: 11), theme.tertiary), at: CGPoint(x: x, y: y + 34), width: width)
     }
 
     /// Check, exclamation mark or dash, stroked in white with round caps.
@@ -885,8 +894,8 @@ final class SettingsView: NSView {
     }
 
     private func sectionTitle(_ title: String, y: CGFloat, theme: PanelTheme) {
-        title.attributed(.systemFont(ofSize: 11, weight: .semibold), theme.tertiary, kern: 0.2)
-            .draw(at: CGPoint(x: Self.pad + 2, y: y))
+        RTL.text(title.attributed(.systemFont(ofSize: 11, weight: .semibold), theme.tertiary, kern: 0.2),
+                 at: CGPoint(x: Self.pad + 2, y: y))
     }
 
     private func drawCard(_ rect: CGRect, theme: PanelTheme) {

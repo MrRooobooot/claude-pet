@@ -285,16 +285,16 @@ final class OnboardingView: NSView {
         if let command = plan.existingStatusLine?.trimmingCharacters(in: .whitespacesAndNewlines), !command.isEmpty {
             let shown = command.count > 48 ? String(command.prefix(47)) + "…" : command
             statusLine = tr("Il passe au pet les quotas et le contexte, puis lance ta commande actuelle (`\(shown)`) : la ligne affiche la même chose qu'avant.",
-                            "It hands quotas and context to the pet, then runs your current command (`\(shown)`): the line shows the same thing as before.")
+                            "It hands quotas and context to the pet, then runs your current command (`\(shown)`): the line shows the same thing as before.", "سهمیه و زمینه را به پت می‌دهد، بعد دستور فعلی‌ات (`\(shown)`) را اجرا می‌کند: خط وضعیت همان چیزی را نشان می‌دهد که قبلاً نشان می‌داد.")
         } else {
             statusLine = tr("Il passe au pet les quotas et le contexte. Tu n'as pas de ligne de statut aujourd'hui : elle n'affichera rien de plus.",
                             "It hands quotas and context to the pet. You have no status line today: it will show nothing extra.")
         }
         return [
             Item(icon: .plug,
-                 title: tr("\(plan.hookCount) hooks dans les réglages de Claude Code", "\(plan.hookCount) hooks in Claude Code's settings"),
+                 title: tr("\(plan.hookCount) hooks dans les réglages de Claude Code", "\(plan.hookCount) hooks in Claude Code's settings", "\(plan.hookCount) هوک در تنظیمات Claude Code"),
                  body: tr("Ajoutés à `\(plan.settingsPath)`, pour toutes les sessions : terminal et onglet Code de Claude Desktop. Chacun est marqué pour pouvoir être retiré ; les hooks des autres apps ne sont pas touchés. Le fichier est sauvegardé avant chaque écriture, et sa version d'origine peut être remise à tout moment depuis Réglages\u{00A0}›\u{00A0}Claude\u{00A0}Code\u{00A0}›\u{00A0}Restaurer.",
-                          "Added to `\(plan.settingsPath)`, for every session: terminal and the Code tab of Claude Desktop. Each one is tagged so it can be removed; other apps' hooks are left alone. The file is backed up before each write, and its original version can be put back any time from Settings\u{00A0}›\u{00A0}Claude\u{00A0}Code\u{00A0}›\u{00A0}Restore.")),
+                          "Added to `\(plan.settingsPath)`, for every session: terminal and the Code tab of Claude Desktop. Each one is tagged so it can be removed; other apps' hooks are left alone. The file is backed up before each write, and its original version can be put back any time from Settings\u{00A0}›\u{00A0}Claude\u{00A0}Code\u{00A0}›\u{00A0}Restore.", "به `\(plan.settingsPath)` اضافه می‌شوند، برای همه‌ی جلسه‌ها: ترمینال و تب Code در Claude Desktop. هر کدام علامت خورده‌اند تا بشود حذفشان کرد؛ هوک‌های برنامه‌های دیگر دست‌نخورده می‌مانند. فایل قبل از هر نوشتن پشتیبان گرفته می‌شود و نسخه‌ی اصلی‌اش هر وقت بخواهی از تنظیمات › Claude Code › بازگردانی برمی‌گردد.")),
             Item(icon: .terminal,
                  title: tr("La ligne de statut passe par un petit relais", "The status line goes through a small bridge"),
                  body: statusLine),
@@ -435,6 +435,8 @@ final class OnboardingView: NSView {
     // MARK: Drawing
 
     override func draw(_ dirtyRect: NSRect) {
+        RTL.begin(width: bounds.width)
+        defer { RTL.end() }
         let theme = PanelTheme.current(effectiveAppearance)
         let l = layout(theme)
         let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 16, yRadius: 16)
@@ -446,17 +448,17 @@ final class OnboardingView: NSView {
 
         drawHeader(theme)
 
-        attributed(tr("Ce que l'installation va faire", "What the installation will do").uppercased(),
-                   .systemFont(ofSize: 11, weight: .semibold), theme.tertiary, kern: 0.6)
-            .draw(at: CGPoint(x: Self.pad + 2, y: l.sectionY))
+        RTL.text(attributed(tr("Ce que l'installation va faire", "What the installation will do").uppercased(),
+                            .systemFont(ofSize: 11, weight: .semibold), theme.tertiary, kern: 0.6),
+                 at: CGPoint(x: Self.pad + 2, y: l.sectionY))
 
         for (item, frame) in zip(items, l.items) {
             drawIconTile(item.icon, in: frame.icon, theme: theme)
-            attributed(item.title, .systemFont(ofSize: 13, weight: .semibold), theme.text)
-                .draw(at: frame.title)
+            RTL.text(attributed(item.title, .systemFont(ofSize: 13, weight: .semibold), theme.text), at: frame.title)
             if frame.body.height > 0 {
-                rich(item.body, size: 12, theme.secondary, theme: theme)
-                    .draw(with: frame.body, options: [.usesLineFragmentOrigin])
+                RTL.unmirrored(frame.body) { rect in
+                    rich(item.body, size: 12, theme.secondary, theme: theme).draw(with: rect, options: [.usesLineFragmentOrigin])
+                }
             }
         }
 
@@ -497,7 +499,8 @@ final class OnboardingView: NSView {
             ctx.interpolationQuality = .none
             ctx.translateBy(x: 0, y: sprite.maxY)
             ctx.scaleBy(x: 1, y: -1)
-            ctx.draw(image, in: CGRect(x: sprite.minX, y: 0, width: sprite.width, height: sprite.height))
+            // The pet is drawn upright in both languages: it is a character, not text.
+            RTL.unmirrored(CGRect(x: sprite.minX, y: 0, width: sprite.width, height: sprite.height)) { ctx.draw(image, in: $0) }
             ctx.restoreGState()
         }
 
@@ -517,24 +520,28 @@ final class OnboardingView: NSView {
             let dot = CGRect(x: x, y: y + 4, width: 6, height: 6)
             theme.accent.setFill()
             NSBezierPath(ovalIn: dot).fill()
-            kicker.draw(at: CGPoint(x: dot.maxX + 6, y: y))
+            RTL.text(kicker, at: CGPoint(x: dot.maxX + 6, y: y))
         }
         y += kickerHeight
-        title.draw(at: CGPoint(x: x - 1, y: y))
+        RTL.text(title, at: CGPoint(x: x - 1, y: y))
         y += title.size().height + 5
-        subtitle.draw(with: CGRect(x: x, y: y, width: width, height: subtitleHeight), options: [.usesLineFragmentOrigin])
+        RTL.unmirrored(CGRect(x: x, y: y, width: width, height: subtitleHeight)) { rect in
+            subtitle.draw(with: rect, options: [.usesLineFragmentOrigin])
+        }
     }
 
     private func drawIconTile(_ icon: Pixels, in rect: CGRect, theme: PanelTheme) {
         theme.accent.withAlphaComponent(0.13).setFill()
         NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8).fill()
-        // Pixel icons, 2 pt per pixel: the same material as the pet.
-        let size = CGFloat(icon.rows.count) * 2
-        let origin = CGPoint(x: rect.midX - size / 2, y: rect.midY - size / 2)
-        theme.accent.setFill()
-        for (y, row) in icon.rows.enumerated() {
-            for (x, ch) in row.enumerated() where ch == "#" {
-                CGRect(x: origin.x + CGFloat(x) * 2, y: origin.y + CGFloat(y) * 2, width: 2, height: 2).fill()
+        // Pixel icons, 2 pt per pixel: the same material as the pet. They are symbols, so they stay upright in RTL.
+        RTL.unmirrored(rect) { r in
+            let size = CGFloat(icon.rows.count) * 2
+            let origin = CGPoint(x: r.midX - size / 2, y: r.midY - size / 2)
+            theme.accent.setFill()
+            for (y, row) in icon.rows.enumerated() {
+                for (x, ch) in row.enumerated() where ch == "#" {
+                    CGRect(x: origin.x + CGFloat(x) * 2, y: origin.y + CGFloat(y) * 2, width: 2, height: 2).fill()
+                }
             }
         }
     }
@@ -555,16 +562,18 @@ final class OnboardingView: NSView {
         if isOn(option.control) {
             theme.accent.withAlphaComponent(alpha).setFill()
             box.fill()
-            let tick = NSBezierPath()
-            let r = l.checkbox
-            tick.move(to: CGPoint(x: r.minX + 5, y: r.midY + 0.5))
-            tick.line(to: CGPoint(x: r.minX + 8.5, y: r.maxY - 6))
-            tick.line(to: CGPoint(x: r.maxX - 5, y: r.minY + 6))
-            tick.lineWidth = 2
-            tick.lineCapStyle = .round
-            tick.lineJoinStyle = .round
-            NSColor.white.withAlphaComponent(alpha).setStroke()
-            tick.stroke()
+            // The tick is a symbol: it stays upright, at the mirrored spot in RTL.
+            RTL.unmirrored(l.checkbox) { r in
+                let tick = NSBezierPath()
+                tick.move(to: CGPoint(x: r.minX + 5, y: r.midY + 0.5))
+                tick.line(to: CGPoint(x: r.minX + 8.5, y: r.maxY - 6))
+                tick.line(to: CGPoint(x: r.maxX - 5, y: r.minY + 6))
+                tick.lineWidth = 2
+                tick.lineCapStyle = .round
+                tick.lineJoinStyle = .round
+                NSColor.white.withAlphaComponent(alpha).setStroke()
+                tick.stroke()
+            }
         } else {
             theme.background.withAlphaComponent(alpha).setFill()
             box.fill()
@@ -574,16 +583,16 @@ final class OnboardingView: NSView {
         }
 
         let title = attributed(option.title, .systemFont(ofSize: 13, weight: .semibold), theme.text.withAlphaComponent(alpha))
-        title.draw(at: CGPoint(x: l.text.minX, y: l.text.minY + 1))
+        RTL.text(title, at: CGPoint(x: l.text.minX, y: l.text.minY + 1))
         let tag = attributed(option.tag, .systemFont(ofSize: 10.5, weight: .medium), theme.tertiary)
         let tagX = l.text.minX + title.size().width + 8
         let tagRect = CGRect(x: tagX, y: l.text.minY + 1.5, width: tag.size().width + 12, height: 16)
         theme.track.setFill()
         NSBezierPath(roundedRect: tagRect, xRadius: 8, yRadius: 8).fill()
-        tag.draw(at: CGPoint(x: tagRect.minX + 6, y: tagRect.minY + (16 - tag.size().height) / 2))
-        rich(option.body, size: 11.5, theme.tertiary, theme: theme)
-            .draw(with: CGRect(x: l.text.minX, y: l.text.minY + 20, width: l.text.width, height: l.text.height - 18),
-                  options: [.usesLineFragmentOrigin])
+        RTL.text(tag, at: CGPoint(x: tagRect.minX + 6, y: tagRect.minY + (16 - tag.size().height) / 2))
+        RTL.unmirrored(CGRect(x: l.text.minX, y: l.text.minY + 20, width: l.text.width, height: l.text.height - 18)) { rect in
+            rich(option.body, size: 11.5, theme.tertiary, theme: theme).draw(with: rect, options: [.usesLineFragmentOrigin])
+        }
     }
 
     private func drawBanner(_ message: String, in rect: CGRect, theme: PanelTheme) {
@@ -602,12 +611,12 @@ final class OnboardingView: NSView {
         CGRect(x: mark.midX - 1, y: mark.minY + 12, width: 2, height: 2).fill()
 
         let x = mark.maxX + 10, width = rect.maxX - x - 14
-        attributed(tr("L'installation n'a pas abouti", "The installation did not complete"),
-                   .systemFont(ofSize: 13, weight: .semibold), theme.text)
-            .draw(at: CGPoint(x: x, y: rect.minY + 12))
+        RTL.text(attributed(tr("L'installation n'a pas abouti", "The installation did not complete"),
+                            .systemFont(ofSize: 13, weight: .semibold), theme.text), at: CGPoint(x: x, y: rect.minY + 12))
         let text = rich(message, size: 12, theme.secondary, theme: theme)
-        text.draw(with: CGRect(x: x, y: rect.minY + 12 + 19, width: width, height: height(of: text, width: width)),
-                  options: [.usesLineFragmentOrigin])
+        RTL.unmirrored(CGRect(x: x, y: rect.minY + 12 + 19, width: width, height: height(of: text, width: width))) { box in
+            text.draw(with: box, options: [.usesLineFragmentOrigin])
+        }
     }
 
     private var isError: Bool { if case .error = phase { return true } else { return false } }
@@ -620,14 +629,16 @@ final class OnboardingView: NSView {
             let note = attributed(tr("Refuser ferme l'app sans rien changer.", "Refusing quits without changing anything."),
                                   .systemFont(ofSize: 11.5), theme.tertiary, wraps: true)
             let h = height(of: note, width: leftWidth)
-            note.draw(with: CGRect(x: Self.pad + 2, y: midY - h / 2, width: leftWidth, height: h), options: [.usesLineFragmentOrigin])
+            RTL.unmirrored(CGRect(x: Self.pad + 2, y: midY - h / 2, width: leftWidth, height: h)) { box in
+                note.draw(with: box, options: [.usesLineFragmentOrigin])
+            }
             drawButton(refuseTitle, shortcut: "esc", in: l.refuse, primary: false, enabled: true, control: .refuse, theme: theme)
             drawButton(acceptTitle, shortcut: "↩", in: l.accept, primary: true, enabled: true, control: .accept, theme: theme)
         case .installing:
             drawSpinner(center: CGPoint(x: Self.pad + 9, y: midY), theme: theme)
-            attributed(tr("Écriture des réglages de Claude Code…", "Writing Claude Code's settings…"),
-                       .systemFont(ofSize: 12, weight: .medium), theme.secondary)
-                .draw(at: CGPoint(x: Self.pad + 26, y: midY - 8))
+            RTL.text(attributed(tr("Écriture des réglages de Claude Code…", "Writing Claude Code's settings…"),
+                                .systemFont(ofSize: 12, weight: .medium), theme.secondary),
+                     at: CGPoint(x: Self.pad + 26, y: midY - 8))
             drawButton(refuseTitle, shortcut: "esc", in: l.refuse, primary: false, enabled: false, control: .refuse, theme: theme)
             drawButton(acceptTitle, shortcut: "", in: l.accept, primary: true, enabled: false, control: .accept, theme: theme)
         case .success:
@@ -635,22 +646,27 @@ final class OnboardingView: NSView {
             let mark = CGRect(x: Self.pad, y: midY - 10, width: 20, height: 20)
             green.setFill()
             NSBezierPath(ovalIn: mark).fill()
-            let tick = NSBezierPath()
-            tick.move(to: CGPoint(x: mark.minX + 5.5, y: mark.midY + 0.5))
-            tick.line(to: CGPoint(x: mark.minX + 8.5, y: mark.maxY - 6))
-            tick.line(to: CGPoint(x: mark.maxX - 5.5, y: mark.minY + 6.5))
-            tick.lineWidth = 2
-            tick.lineCapStyle = .round
-            tick.lineJoinStyle = .round
-            NSColor.white.setStroke()
-            tick.stroke()
+            // The tick is a symbol: it stays upright, at the mirrored spot in RTL.
+            RTL.unmirrored(mark) { m in
+                let tick = NSBezierPath()
+                tick.move(to: CGPoint(x: m.minX + 5.5, y: m.midY + 0.5))
+                tick.line(to: CGPoint(x: m.minX + 8.5, y: m.maxY - 6))
+                tick.line(to: CGPoint(x: m.maxX - 5.5, y: m.minY + 6.5))
+                tick.lineWidth = 2
+                tick.lineCapStyle = .round
+                tick.lineJoinStyle = .round
+                NSColor.white.setStroke()
+                tick.stroke()
+            }
             let width = Self.width - 2 * Self.pad - 30
-            attributed(tr("C'est installé.", "All set."), .systemFont(ofSize: 13, weight: .semibold), theme.text)
-                .draw(at: CGPoint(x: mark.maxX + 10, y: midY - 17))
-            attributed(tr("Les sessions déjà ouvertes verront les hooks après redémarrage (ou via /hooks).",
-                          "Sessions already open will see the hooks after a restart (or through /hooks)."),
-                       .systemFont(ofSize: 12), theme.secondary)
-                .draw(with: CGRect(x: mark.maxX + 10, y: midY + 1, width: width, height: 16), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+            RTL.text(attributed(tr("C'est installé.", "All set."), .systemFont(ofSize: 13, weight: .semibold), theme.text),
+                     at: CGPoint(x: mark.maxX + 10, y: midY - 17))
+            RTL.unmirrored(CGRect(x: mark.maxX + 10, y: midY + 1, width: width, height: 16)) { box in
+                attributed(tr("Les sessions déjà ouvertes verront les hooks après redémarrage (ou via /hooks).",
+                              "Sessions already open will see the hooks after a restart (or through /hooks)."),
+                           .systemFont(ofSize: 12), theme.secondary)
+                    .draw(with: box, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+            }
         }
     }
 
@@ -662,7 +678,8 @@ final class OnboardingView: NSView {
         ctx.strokeEllipse(in: CGRect(x: center.x - 7, y: center.y - 7, width: 14, height: 14))
         ctx.setStrokeColor(theme.accent.cgColor)
         ctx.setLineCap(.round)
-        ctx.addArc(center: center, radius: 7, startAngle: -.pi / 2, endAngle: .pi * 0.25, clockwise: false)
+        let arc = RTL.arc(from: -.pi / 2, to: .pi * 0.25)
+        ctx.addArc(center: center, radius: 7, startAngle: arc.start, endAngle: arc.end, clockwise: arc.clockwise)
         ctx.strokePath()
         ctx.restoreGState()
     }
@@ -690,13 +707,13 @@ final class OnboardingView: NSView {
             label = theme.text.withAlphaComponent(alpha)
         }
         let text = attributed(title, .systemFont(ofSize: 13, weight: .semibold), label)
-        let key = attributed(shortcut, .systemFont(ofSize: 11, weight: .medium), label.withAlphaComponent(label.alphaComponent * 0.6))
+        let key = attributed(shortcut, .systemFont(ofSize: 11, weight: .medium), label.withAlphaComponent(label.alphaComponent * 0.6), ltr: true)
         let gap: CGFloat = shortcut.isEmpty ? 0 : 7
         let total = text.size().width + gap + (shortcut.isEmpty ? 0 : key.size().width)
         let x = rect.midX - total / 2
-        text.draw(at: CGPoint(x: x, y: rect.midY - text.size().height / 2))
+        RTL.text(text, at: CGPoint(x: x, y: rect.midY - text.size().height / 2))
         if !shortcut.isEmpty {
-            key.draw(at: CGPoint(x: x + text.size().width + gap, y: rect.midY - key.size().height / 2 + 0.5))
+            RTL.text(key, at: CGPoint(x: x + text.size().width + gap, y: rect.midY - key.size().height / 2 + 0.5))
         }
     }
 
@@ -722,14 +739,22 @@ final class OnboardingView: NSView {
     override func resetCursorRects() {
         guard phase == .idle || isError else { return }
         let l = layout(PanelTheme.current(effectiveAppearance))
-        ([l.accept, l.refuse] + l.options.map(\.card)).forEach { addCursorRect($0, cursor: .pointingHand) }
+        // Cursor rects are physical; the layout is logical (see RTL).
+        ([l.accept, l.refuse] + l.options.map(\.card)).forEach {
+            addCursorRect(RTL.frame($0, in: bounds.width), cursor: .pointingHand)
+        }
     }
 
-    override func mouseMoved(with event: NSEvent) { hovered = control(at: convert(event.locationInWindow, from: nil)) }
+    // Hit tests use the logical layout: physical mouse points are mirrored back first (see RTL).
+    override func mouseMoved(with event: NSEvent) { hovered = control(at: mousePoint(event)) }
     override func mouseExited(with event: NSEvent) { hovered = nil }
 
+    private func mousePoint(_ event: NSEvent) -> CGPoint {
+        RTL.local(convert(event.locationInWindow, from: nil), width: bounds.width)
+    }
+
     override func mouseDown(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
+        let point = mousePoint(event)
         if let c = control(at: point) {
             pressed = c
         } else {
@@ -741,7 +766,7 @@ final class OnboardingView: NSView {
     override func mouseUp(with event: NSEvent) {
         let target = pressed
         pressed = nil
-        guard let target, control(at: convert(event.locationInWindow, from: nil)) == target else { return }
+        guard let target, control(at: mousePoint(event)) == target else { return }
         switch target {
         case .accept: onAccept?()
         case .refuse: onRefuse?()
@@ -761,10 +786,12 @@ final class OnboardingView: NSView {
     // MARK: Text helpers
 
     private func attributed(_ string: String, _ font: NSFont, _ color: NSColor, kern: CGFloat = 0,
-                            wraps: Bool = false, lineSpacing: CGFloat = 0) -> NSAttributedString {
+                            wraps: Bool = false, lineSpacing: CGFloat = 0, ltr: Bool = false) -> NSAttributedString {
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = wraps ? .byWordWrapping : .byTruncatingTail
         style.lineSpacing = lineSpacing
+        // As in PanelKit: Persian lines take a right-to-left base; a shortcut keeps its order.
+        style.baseWritingDirection = ltr ? .leftToRight : (RTL.isOn ? .rightToLeft : .natural)
         return NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: color, .kern: kern, .paragraphStyle: style])
     }
 
@@ -773,10 +800,13 @@ final class OnboardingView: NSView {
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byWordWrapping
         style.lineSpacing = 2
+        style.baseWritingDirection = RTL.isOn ? .rightToLeft : .natural
         let result = NSMutableAttributedString()
         for (i, part) in string.components(separatedBy: "`").enumerated() {
             let code = i % 2 == 1
-            result.append(NSAttributedString(string: part, attributes: [
+            // In RTL a code run is isolated (LRI…PDI), so its leading "~" and "/" keep their own order.
+            let shown = code && RTL.isOn ? "\u{2066}\(part)\u{2069}" : part
+            result.append(NSAttributedString(string: shown, attributes: [
                 .font: code ? NSFont.monospacedSystemFont(ofSize: size - 1, weight: .regular) : NSFont.systemFont(ofSize: size),
                 .foregroundColor: color,
                 .paragraphStyle: style,

@@ -163,11 +163,11 @@ final class OAuthUsageSource: NSObject, URLSessionTaskDelegate {
             // Without network a renewal can only fail, and would use up its slot for nothing.
             guard networkUp else {
                 waitingForNetwork = true
-                status = tr("jeton expiré depuis \(QuotaStore.duration(expiry, Date())), en attente du réseau", "token expired \(QuotaStore.duration(expiry, Date())) ago, waiting for the network")
+                status = tr("jeton expiré depuis \(QuotaStore.duration(expiry, Date())), en attente du réseau", "token expired \(QuotaStore.duration(expiry, Date())) ago, waiting for the network", "توکن \(QuotaStore.duration(expiry, Date())) پیش منقضی شده، منتظر شبکه")
                 schedule(after: Self.expiredRecheck)
                 return
             }
-            status = tr("jeton expiré depuis \(QuotaStore.duration(expiry, Date())), renouvellement par Claude Code…", "token expired \(QuotaStore.duration(expiry, Date())) ago, Claude Code is renewing it…")
+            status = tr("jeton expiré depuis \(QuotaStore.duration(expiry, Date())), renouvellement par Claude Code…", "token expired \(QuotaStore.duration(expiry, Date())) ago, Claude Code is renewing it…", "توکن \(QuotaStore.duration(expiry, Date())) پیش منقضی شده، Claude Code در حال تمدیدش است…")
             if !CLIRenewal.run(completion: { [weak self] in self?.schedule(after: 1) }) {
                 schedule(after: Self.expiredRecheck)
             }
