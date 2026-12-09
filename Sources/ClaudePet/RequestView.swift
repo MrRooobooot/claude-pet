@@ -542,14 +542,30 @@ final class PillButton: NSView {
 
 extension RequestView {
     /// "Claude a besoin de vous", with an orange dot: the collapsed form, in the notch and the card.
-    static func bannerLabel() -> NSTextField {
+    /// `count` above 1 adds how many requests wait, in brackets: "(3)".
+    static func bannerText(count: Int = 1) -> NSAttributedString {
+        // Centred in the attributed string itself: a label's own alignment is lost once its text is replaced.
+        let centred = NSMutableParagraphStyle()
+        centred.alignment = .center
+        // Right to left in Persian, so the count closes the sentence; natural in English (unchanged).
+        centred.baseWritingDirection = RTL.isOn ? .rightToLeft : .natural
         let text = NSMutableAttributedString(string: "●  ", attributes: [
-            .font: NSFont.systemFont(ofSize: 9), .foregroundColor: accent, .baselineOffset: 1,
+            .font: NSFont.systemFont(ofSize: 9), .foregroundColor: accent, .baselineOffset: 1, .paragraphStyle: centred,
         ])
         text.append(NSAttributedString(string: tr("Claude a besoin de vous", "Claude needs you"), attributes: [
-            .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.white,
+            .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.white, .paragraphStyle: centred,
         ]))
-        let label = NSTextField(labelWithAttributedString: text)
+        if count > 1 {
+            text.append(NSAttributedString(string: " (\(count))", attributes: [
+                .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.white.withAlphaComponent(0.7),
+                .paragraphStyle: centred,
+            ]))
+        }
+        return text
+    }
+
+    static func bannerLabel() -> NSTextField {
+        let label = NSTextField(labelWithAttributedString: bannerText())
         label.alignment = .center
         return label
     }

@@ -396,6 +396,8 @@ final class PetController: NSObject {
         let had = self.request != nil
         self.request = request
         requestView.show(request, waiting: waiting)
+        // The collapsed banner says how many requests wait, not only that Claude needs you.
+        bannerLabel.attributedStringValue = RequestView.bannerText(count: 1 + waiting)
         if request == nil {
             reveal.target = 0
             if had, hovering { expand.target = 1 }

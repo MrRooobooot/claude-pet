@@ -8,7 +8,17 @@ import Foundation
 enum L10n {
     enum Language { case english, french, persian }
 
+    /// The choice made in Settings: "system" (the default), "en", "fr" or "fa". Read once, at launch.
+    static let preferenceKey = "interfaceLanguage"
+    static var preference: String { UserDefaults.standard.string(forKey: preferenceKey) ?? "system" }
+
     static let language: Language = {
+        switch preference {
+        case "en": return .english
+        case "fr": return .french
+        case "fa": return .persian
+        default: break
+        }
         let first = Locale.preferredLanguages.first ?? "en"
         if first.hasPrefix("fr") { return .french }
         if first.hasPrefix("fa") { return .persian }

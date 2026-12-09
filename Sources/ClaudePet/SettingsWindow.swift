@@ -189,6 +189,8 @@ final class SettingsView: NSView {
         /// The first-run tutorial can be played again: a notch screen and a visible pet, none running.
         var tutorialAvailable = false
         var scale = 5
+        /// The language chosen in Settings: "system", "en", "fr" or "fa".
+        var language = "system"
         var login = LoginItem.State.off
         var loginMessage: String?
         /// Where the pet sits on its screen, 0…1 from the bottom-left corner; nil when unknown.
@@ -233,6 +235,7 @@ final class SettingsView: NSView {
     var onOpenUpdate: (() -> Void)?
     var onCheckUpdatesNow: (() -> Void)?
     var onScale: ((Int) -> Void)?
+    var onLanguage: ((String) -> Void)?
     var onCorner: ((PetController.Corner) -> Void)?
     var onInstall: (() -> Void)?
     var onUninstall: (() -> Void)?
@@ -243,6 +246,7 @@ final class SettingsView: NSView {
     private let sizeRow = SettingRow(accessory: SizePicker())
     private let positionRow = SettingRow(accessory: CornerPicker())
     private let loginRow = SettingRow(accessory: PanelToggle())
+    private let languageRow = SettingRow(accessory: PanelPillButton(title: "", style: .secondary))
     private let tutorialRow = SettingRow(accessory: PanelPillButton(title: "", style: .secondary))
     private let usageRow = SettingRow(accessory: PanelToggle())
     private let connectRow = SettingRow(accessory: PanelPillButton(title: "", style: .primary))
@@ -253,7 +257,7 @@ final class SettingsView: NSView {
     private let uninstallButton = PanelPillButton(title: "", style: .secondary)
     private let restoreOriginalButton = PanelPillButton(title: "", style: .secondary)
     private let restoreLatestButton = PanelPillButton(title: "", style: .secondary)
-    private var petRows: [SettingRow] { [visibleRow, notchRow, sizeRow, positionRow, loginRow, tutorialRow] }
+    private var petRows: [SettingRow] { [visibleRow, notchRow, sizeRow, positionRow, loginRow, languageRow, tutorialRow] }
     private var dataRows: [SettingRow] {
         (showsConnect ? [usageRow, connectRow] : [usageRow]) + (model.update == .unavailable ? [updateRow] : [updateRow, releaseRow])
     }
@@ -292,6 +296,7 @@ final class SettingsView: NSView {
         (releaseRow.accessory as! PanelPillButton).onClick = { [weak self] in self?.releaseAction() }
         (sizeRow.accessory as! SizePicker).onPick = { [weak self] in self?.onScale?($0) }
         (positionRow.accessory as! CornerPicker).onPick = { [weak self] in self?.onCorner?($0) }
+        (languageRow.accessory as! PanelPillButton).onClick = { [weak self] in self?.showLanguageMenu() }
         installButton.onClick = { [weak self] in
             self?.cancelConfirmation()
             self?.onInstall?()
@@ -398,6 +403,42 @@ final class SettingsView: NSView {
 
     // MARK: Model
 
+    /// The languages Settings offers: the code stored under `L10n.preferenceKey`, and the name shown.
+    static var languageOptions: [(code: String, name: String)] {
+        [("system", tr("Système", "System", "سیستم")), ("en", "English"), ("fr", "Français"), ("fa", "فارسی")]
+    }
+
+    private func languageMenu() -> NSMenu {
+        let menu = NSMenu()
+        for option in Self.languageOptions {
+            let item = NSMenuItem(title: option.name, action: #selector(languagePicked(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = option.code
+            item.state = option.code == model.language ? .on : .off
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    private func showLanguageMenu() {
+        let pill = languageRow.accessory
+        languageMenu().popUp(positioning: nil, at: CGPoint(x: 0, y: pill.bounds.height + 4), in: pill)
+    }
+
+    #if TEST_CONTROL
+    /// Test build: picks a language through the menu item's own action, as a click on it would.
+    func pickLanguageForTest(_ code: String) {
+        let menu = languageMenu()
+        guard let index = menu.items.firstIndex(where: { $0.representedObject as? String == code }) else { return }
+        menu.performActionForItem(at: index)
+    }
+    #endif
+
+    @objc private func languagePicked(_ item: NSMenuItem) {
+        guard let code = item.representedObject as? String else { return }
+        onLanguage?(code)
+    }
+
     private enum HookState { case complete, outdated, partial, missing }
 
     private var hookState: HookState? {
@@ -445,6 +486,10 @@ final class SettingsView: NSView {
         loginRow.isEnabled = m.login != .unavailable
         (loginRow.accessory as! PanelToggle).isOn = m.login == .on
 
+        languageRow.title = tr("Langue", "Language", "زبان")
+        languageRow.subtitle = tr("Appliquée au prochain lancement", "Applied at the next launch", "با اجرای بعدی برنامه اعمال می‌شود")
+        let current = Self.languageOptions.first { $0.code == m.language } ?? Self.languageOptions[0]
+        (languageRow.accessory as! PanelPillButton).title = current.name
         tutorialRow.title = tr("Revoir le tutoriel", "Replay the tutorial")
         tutorialRow.subtitle = m.notchAvailable
             ? (m.petVisible ? tr("Comment répondre à Claude et déplacer le pet", "How to answer Claude and move the pet")

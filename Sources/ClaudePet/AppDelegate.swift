@@ -340,6 +340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 Self.redraw(self.settings.view)
             }
             if let name = control["settings_press"] as? String { self.settings.view.press(name) }
+            if let code = control["settings_language"] as? String { self.settings.view.pickLanguageForTest(code) }
             if let path = control["settings_snapshot"] as? String { self.settings.snapshot(to: path) }
             if let y = control["settings_scroll"] as? Double { self.settings.scroll(to: CGFloat(y)) }
             if let path = control["settings_window_snapshot"] as? String { self.settings.windowSnapshot(to: path) }
@@ -653,6 +654,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.pet.move(to: $0)
             self.settings.refresh()
         }
+        // Read once at launch (L10n.language), so the new language shows after a restart.
+        view.onLanguage = { [unowned self] code in
+            UserDefaults.standard.set(code, forKey: L10n.preferenceKey)
+            self.settings.refresh()
+        }
         view.onInstall = { [unowned self] in
             let wasInstalled = (self.hookStatus?.installedHooks ?? 0) > 0
             self.runHookAction { try HookSetup.standard.install() } done: { report in
@@ -698,6 +704,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         m.transitioning = pet.isTransitioning
         m.tutorialAvailable = pet.notchAvailable && pet.isVisible && !pet.isTransitioning && tutorial == nil
         m.scale = pet.scale
+        m.language = L10n.preference
         if pet.mode == .floating, let screen = pet.panel.screen ?? NSScreen.main {
             let area = screen.visibleFrame, frame = pet.panel.frame
             let free = CGSize(width: max(1, area.width - frame.width), height: max(1, area.height - frame.height))
