@@ -68,7 +68,11 @@ Sessions that were already open only see the hooks after a restart (or after ope
   7 or 30 days or since the beginning, by type (input, output, cache writes, cache reads), model and project, with
   curves, your busiest hours, streaks and a calendar of active days.
 - **Lives in the notch or floats**: drag it into the notch and out again, or toggle it from the menu bar.
-- **Seasons**: a green sprout in Nowruz and an orange leaf in autumn sit on the pet's head (floating mode).
+- **Seasons**: a green sprout in Nowruz and an orange leaf in autumn sit on the pet's head (floating mode). In the notch a small mark sits beside the crab.
+- **Wandering**: when idle and floating, it walks every 8 to 15 minutes to the top of the frontmost app's window (or to the pointer), says a line and walks back. It only moves; it never clicks or types in other apps.
+- **Jokes**: it says a line when it falls asleep, when the quota passes 95 %, when a session waits for you, when a turn fails, and when a long turn finishes.
+- **Folder and turn time**: with the pointer on the notch box, it shows the folder of the working session and how long its turn has run.
+- **Notch alerts**: quota alerts and session notices appear on the notch while the pet is docked; while it floats they go to Notification Center.
 - **Streak**: a star at the top-left after 3 days in a row (bronze), gold from 7 days. It updates when you open **Statistics**.
 - **Quota fatigue**: past 80 % of a quota the eyes droop; past 95 % a drop of sweat appears.
 - **Eyes and lean**: while the pointer is over the pet, its eyes turn toward it and the body leans a little.

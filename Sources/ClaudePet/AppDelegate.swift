@@ -197,6 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func start() {
         pet = PetController()
+        pet.activityText = { [unowned self] in self.activity() }
         pet.view.contextMenuProvider = { [unowned self] in self.buildMenu() }
         pet.onClick = { [unowned self] in self.wakeUp() }
         pet.onModeChange = { [unowned self] in self.tutorial?.petModeChanged($0) }
@@ -316,6 +317,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             if let game = control["catch_game"] as? Bool { self.pet.debugCatchGame(game) }
             if control["wander"] as? Bool == true { self.pet.debugWander() }
+            if control["activity"] as? Bool == true { self.pet.debugActivity() }
             if let text = control["notice"] as? String { _ = self.pet.showNotice(text) }
             let radius = (control["notch_radius"] as? Double).map { CGFloat($0) }
             let ear = (control["notch_ear"] as? Double).map { CGFloat($0) }
@@ -451,6 +453,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         wake()
     }
 
+    /// The working session that started its turn last: its folder, and how long the turn has run.
+    private func activity() -> String? {
+        let now = Date()
+        guard let s = tracker.sessions.values
+            .filter({ $0.state == .working })
+            .max(by: { ($0.turnStarted ?? .distantPast) < ($1.turnStarted ?? .distantPast) })
+        else { return nil }
+        let folder = s.cwd.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Claude"
+        guard let started = s.turnStarted else { return folder }
+        return folder + " · " + QuotaStore.duration(started, now)
+    }
+
     /// Runs whatever changes on its own (transient states, sleep, timeouts, minute countdowns), then
     /// schedules itself for the next such moment. Hooks and clicks refresh directly.
     private func wake() {
@@ -462,6 +476,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         tracker.tick(now: now)
         pet.refreshSeason()
+        pet.refreshActivity()
         refresh()
     }
 

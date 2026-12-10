@@ -246,6 +246,8 @@ final class PetController: NSObject {
     private var recentClicks: [CFTimeInterval] = []
     private var thoughtToken = 0
     private var thoughtShowing = false
+    /// What the notch shows when the pointer is on the box: set by the app from the session tracker.
+    var activityText: (() -> String?)?
     /// A short walk along the top edge of an open window, then back home (see `startWander`).
     private struct Wander {
         var home: CGPoint
@@ -618,6 +620,12 @@ final class PetController: NSObject {
         if let streak { look.streak = streak }
         if let gaze { look.gaze = gaze }
         render()
+    }
+
+    /// Test build: shows the hover line for the working session, as if the pointer were on the box.
+    func debugActivity() {
+        guard let text = activityText?(), let box = view.boxPath?.boundingBoxOfPath else { return }
+        view.tooltip = (text, CGPoint(x: box.midX, y: box.minY))
     }
 
     /// Test build: starts a walk now.
@@ -1179,6 +1187,14 @@ final class PetController: NSObject {
         return true
     }
 
+    /// The hover line for the working session stays current while the pointer rests on the box.
+    func refreshActivity() {
+        guard hovering, !noticeShowing, hoveredGauge == nil, let box = view.boxPath?.boundingBoxOfPath,
+              let text = activityText?() else { return }
+        let anchor = CGPoint(x: box.midX, y: box.minY)
+        if view.tooltip?.text != text || view.tooltip?.anchor != anchor { view.tooltip = (text, anchor) }
+    }
+
     private func updateTooltip(at local: CGPoint) {
         let index = hovering ? view.gauges.firstIndex { $0.alpha > 0.5 && $0.rect.insetBy(dx: -3, dy: -3).contains(local) } : nil
         if index != hoveredGauge {
@@ -1186,6 +1202,12 @@ final class PetController: NSObject {
             if index != nil { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
         }
         guard let index, let bottom = view.boxPath?.boundingBoxOfPath.minY else {
+            // Pointer on the box, no gauge under it: the working session's folder and how long its turn has run.
+            if hovering, !noticeShowing, let box = view.boxPath?.boundingBoxOfPath, let text = activityText?() {
+                let anchor = CGPoint(x: box.midX, y: box.minY)
+                if view.tooltip?.text != text || view.tooltip?.anchor != anchor { view.tooltip = (text, anchor) }
+                return
+            }
             // A session notice keeps its place for its few seconds, whatever the pointer does.
             if view.tooltip != nil && !noticeShowing { view.tooltip = nil }
             return
